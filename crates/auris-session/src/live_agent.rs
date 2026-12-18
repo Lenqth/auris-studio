@@ -423,15 +423,18 @@ pub enum Command {
         #[serde(default)]
         accents: Vec<crate::session::lyric_accent::AccentOverride>,
     },
-    /// Draw a singer track's lines on their beat grid, one token per slot with the moras each note sings, so the rhythm can be read rather than heard, and measure how the Japanese lyric sits in time, section by section: moras per second, the shortest mora, which lines end on a held mora, ん or diphthong い held at least twice as long as the mora before it inside a line (a note: songs do it, if less often than with other moras), moras too short to keep their vowel in synthesis (a warning), and rests of a sixteenth or more inside one word, such as マフ・ラー (a note once, a warning from two in a section; needs the Japanese dictionary). Spots list clip and note for edit_notes. Read it after the lyrics are written onto the melody. With the dictionary, notes also suggest checking sustained particles, upward leaps on final particles and unbroken runs across spoken phrases. Treat these as optional. For pitch accent read lyric_accent as well, and read both again after editing the lead's notes, since a mora moved to another note is sung at that note's pitch. Changes nothing.
+    /// Show a singer's mora grid and diagnose Japanese lyric timing by section. Each slot shows the moras sung on its note. The report covers moras per second, the shortest mora, which lines end on a held mora, ん or diphthong い held at least twice as long as the mora before it inside a line (a note: songs do it, if less often than with other moras), moras too short to keep their vowel in synthesis (a warning), and rests of a sixteenth or more inside one word, such as マフ・ラー (a note once, a warning from two in a section; needs the Japanese dictionary). Spots list clip and note for edit_notes. Read it after the lyrics are written onto the melody. With the dictionary, notes also suggest checking sustained particles, upward leaps on final particles and unbroken runs across spoken phrases. Treat these as optional. For pitch accent read lyric_accent as well, and read both again after editing the lead's notes, since a mora moved to another note is sung at that note's pitch. Changes nothing.
     LyricRhythm {
         /// The singer track whose sung lyrics to draw and measure.
         track: u64,
     },
-    /// Measure the arrangement against the form: which parts play in each section, how many different bars each part plays, whether the drums change in the bar before each chorus, and how many bars of intro and outro surround the voice. Warns when every section has the same parts, a chorus adds nothing to the section before it, no fill leads into a chorus, or the intro or outro is shorter than eight bars; also when three or more sections share one main drum bar, or a chorus loops a verse's progression started on another chord. Read it after writing the backing and act on its warnings; it measures the written notes, not how they sound.
+    /// Measure how the arrangement follows the song form. Reports which parts play in each section, how many different bars each part plays, whether the drums change in the bar before each chorus, and how many bars of intro and outro surround the voice. Warns when every section has the same parts, a chorus adds nothing to the section before it, no fill leads into a chorus, or the intro or outro is shorter than eight bars; also when three or more sections share one main drum bar, or a chorus loops a verse's progression started on another chord. Read it after writing the backing and act on its warnings; it measures the written notes, not how they sound.
     ArrangementShape {},
     /// Workshop candidates only: tell the user, in one short line, what you are working on now. The candidate's card shows it while you work until the next one replaces it; elsewhere it is not shown. Call it when you start each new step, before that step's first tool call, in the language of the assignment. Keep it short, about 30 characters, since the card has room for two lines. Name the concrete musical work, such as "Fitting the chorus lyrics to the melody" or "Thinning the strings under the second verse", never a generic "Working" or a tool name. Changes nothing.
     ReportStatus {
+        /// Workshop only. Persist a substitution, approximation or unmet request on the candidate card.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        issue: Option<crate::workshop::ProductionIssue>,
         /// The line, 1-80 characters.
         #[schemars(length(min = 1, max = 80))]
         status: String,
@@ -626,6 +629,7 @@ pub enum Command {
         operation: document_editing::ClipOperation,
     },
     /// Read or edit authored pitch bend or normalized MIDI controllers, including sustain CC64. Derived performance curves are preserved. Read the lane first; mutations require its revision. Every read also returns authored_curves: exactly the lanes this clip carries, with their point counts, so one read tells you which controllers exist. read_notes reports the same inventory.
+    /// For repeated gestures use edit_clip_curve operation kind list_patterns then apply_pattern with name bend_hold, notes `[0,3]`, depth 2. Omit notes for all, optionally filter with min_ticks. Channel-wide: avoid chords. save_pattern keeps a named local pattern with description, normalized points `[[0,0],[0.5,-1],[1,0]]` and optional controllers keyed by CC number.
     EditClipCurve {
         /// Stable MIDI clip ID.
         clip: u64,
@@ -840,7 +844,7 @@ pub enum Command {
     },
     /// Read the current arrangement and stable track/clip IDs. Use read_notes for note data.
     Inspect {},
-    /// Lint the song for mechanical problems with one right answer: too many notes struck at once, bars too dense to hear, held minor seconds, muddy low seconds, held notes outside both the written key and chord, avoid notes, duplicate or inaudible notes, impossible pitches, and bars that sound chords with no chord written (fix: the chords the notes spell, when one per bar is unambiguous). It also flags a singer asked for two notes at once and sung notes with no lyric. audio=true also renders the mix and each sounding track (seconds of work) to find clipping, a mix far too loud or quiet, tracks that play notes but make no sound, single notes that sound off their written pitch or with no pitch, notes written into a chord that the instrument does not play (a one-note-at-a-time sound, a full voice pool, a preset with no sample there), and stretches that cancel when summed to mono. Returns diagnostics with stable ids, ticks/bars, note {clip,index} refs and an obvious fix when one exists; pass those ids to apply_lint_fixes. No edits. Passing lint is not musical quality, and a finding may be deliberate: judge it against the user's intent before changing anything. ignore_rules lists what the user chose to ignore, with their reason when written; never undo or work around those.
+    /// Lint notes, harmony and vocals, optionally rendering audio to check the mix. Mechanical checks include too many notes struck at once, bars too dense to hear, held minor seconds, muddy low seconds, held notes outside both the written key and chord, avoid notes, duplicate or inaudible notes, impossible pitches, and bars that sound chords with no chord written (fix: the chords the notes spell, when one per bar is unambiguous). It also flags a singer asked for two notes at once and sung notes with no lyric. audio=true also renders the mix and each sounding track (seconds of work) to find clipping, a mix far too loud or quiet, tracks that play notes but make no sound, single notes that sound off their written pitch or with no pitch, notes written into a chord that the instrument does not play (a one-note-at-a-time sound, a full voice pool, a preset with no sample there), and stretches that cancel when summed to mono. Returns diagnostics with stable ids, ticks/bars, note {clip,index} refs and an obvious fix when one exists; pass those ids to apply_lint_fixes. No edits. Passing lint is not musical quality, and a finding may be deliberate: judge it against the user's intent before changing anything. ignore_rules lists what the user chose to ignore, with their reason when written; never undo or work around those.
     LintProject {
         /// Also render and measure the audio. Default false.
         #[serde(default)]
@@ -955,7 +959,7 @@ pub enum Command {
         #[serde(default)]
         bands: crate::modulation::Bands,
     },
-    /// Hear the open song yourself: renders a section, explicit bar range, or the whole unsaved mix (up to ten minutes) and delivers the WAV to you as audio input with your next request. Offered only to a model that accepts audio. Supply tracks to solo one or more tracks non-destructively (e.g. [vocal, guitar] to hear masking, [drums, bass] for groove) without changing mixer switches; set include_tail true to hear ending reverb/release decay. To hear an edit, call it again on the same bars/section/tracks with compare_to set to an earlier audition_id: you then receive before, then after, at one common protective gain. Returns audition_id, revision, exact WAV measurements, spectral bands and stereo image; up to four IDs are retained, fewer when they are long. Judge only what you actually hear. No save or Undo.
+    /// Hear the open song yourself as 48 kHz stereo WAV audio with spectral, stereo and peak measurements: pass section or start_bar/bars (omit for the whole mix up to ten minutes), tracks to solo non-destructively, include_tail for endings, or compare_to an earlier audition_id for before/after A/B comparison. Offered only to a model that accepts audio. Supply tracks to solo one or more tracks non-destructively (e.g. [vocal, guitar] to hear masking, [drums, bass] for groove) without changing mixer switches; set include_tail true to hear ending reverb/release decay. To hear an edit, call it again on the same bars/section/tracks with compare_to set to an earlier audition_id: you then receive before, then after, at one common protective gain. Returns audition_id, revision, exact WAV measurements, spectral bands and stereo image; up to four IDs are retained, fewer when they are long. Judge only what you actually hear. No save or Undo.
     Listen {
         /// A section label exactly as inspect_project lists it, such as サビ or Chorus.
         section: Option<String>,
@@ -979,9 +983,15 @@ pub enum Command {
         compare_to: Option<String>,
     },
 
-    /// Search instruments by name words, resemblance to a returned sound (like), 0..1 targets on the sound map's axes (brightness, attack speed, held sustain level, noise) and measured envelope ranges; with none of them it browses. Translate impressions into targets yourself. Inspect returned axes, envelope and relative distance, then render a musical phrase before adopting. Copy returned sound IDs into set_instrument. Retry indexing results later without refreshing. Shared by desktop Agent and MCP.
+    /// Search instruments by name words, resemblance to a returned sound (like) or a monophonic
+    /// instrument audio file (audio), 0..1 targets on the sound map's axes (brightness, attack
+    /// speed, held sustain level, noise) and measured envelope ranges; with none of them it
+    /// browses. Translate impressions into targets yourself. Inspect returned axes, envelope and
+    /// relative distance, then render a musical phrase before adopting. Copy returned sound IDs
+    /// into set_instrument. Retry indexing results later without refreshing. Shared by desktop
+    /// Agent and MCP.
     SearchInstruments {
-        /// Name words, like, targets and envelope ranges; all optional.
+        /// Name words, like, audio, targets and envelope ranges; all optional.
         request: crate::SoundSearch,
         /// Rescan only on the first page; invalidates existing acoustic measurements.
         #[serde(default)]
@@ -1193,6 +1203,14 @@ impl Command {
                     && analysis
                         .as_ref()
                         .is_none_or(|request| inside(&request.manifest_path))
+            }
+            Self::SearchInstruments { request, .. } => request.audio.as_deref().is_some_and(inside),
+            Self::SearchInstrumentsBatch { requests, .. } => {
+                requests.iter().any(|request| request.audio.is_some())
+                    && requests
+                        .iter()
+                        .filter_map(|request| request.audio.as_deref())
+                        .all(inside)
             }
             _ => false,
         }
@@ -1980,7 +1998,10 @@ impl Session {
                         .map(|report| report.to_string())
                 }
             }
-            Command::ReportStatus { status } => report_status(&status)
+            Command::ReportStatus { issue: Some(_), .. } => {
+                Err("Production reports require a Workshop candidate".into())
+            }
+            Command::ReportStatus { status, .. } => report_status(&status)
                 .map(|status| serde_json::json!({ "shown": status }).to_string()),
             Command::Inspect {} => {
                 let project = self.project();
@@ -2834,6 +2855,7 @@ mod tests {
         let mut session = session();
         let before = session.project().clone();
         let command = |status: &str| Command::ReportStatus {
+            issue: None,
             status: status.into(),
         };
         assert!(!command("x").is_mutating());
@@ -2917,6 +2939,7 @@ mod tests {
         let status = answer(
             session
                 .agent_command(Command::ReportStatus {
+                    issue: None,
                     status: "Writing".into(),
                 })
                 .unwrap(),
