@@ -87,6 +87,17 @@ impl ToolHost {
                 let concise = toolbox::concise_description(&tool.description);
                 let sentence = concise.split(". ").next().unwrap_or_default();
                 tool.description = sentence.to_owned();
+                if tool.name=="edit_notes" {
+                    // Keep patch/replace discoverable in full. Shape has a separate detailed help page.
+                    if let Some(edits)=tool.parameters.pointer_mut("/properties/input/oneOf/0/properties/edits/items/oneOf").and_then(|v|v.as_array_mut()){
+                        for edit in edits{
+                            if edit["properties"]["kind"]["const"]=="shape"{
+                                edit["properties"]["settings"]=serde_json::json!({"type":"object"});
+                                tool.description="Edit notes by bar/beat or shape velocity, gate, timing and groove. Use tool_help operation shape for filters and preview.".into();
+                            }
+                        }
+                    }
+                }
                 tool
             })
             .collect()
@@ -168,9 +179,14 @@ impl ToolHost {
         if !Self::contains(name) {
             return Err(format!("Unknown live tool: {name}"));
         }
+        let report_input = |_: &String| {
+            if let Some(hint) = toolbox::live_agent::rejected_input_hint(name, &args) {
+                log::warn!("Tool input rejected: {hint}");
+            }
+        };
         if name == toolbox::live_agent::production_record::NAME {
-            let request: toolbox::live_agent::production_record::Args =
-                serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+            let request =
+                toolbox::live_agent::production_record::parse(&args).inspect_err(report_input)?;
             permissions::authorize(Some(&self.bridge), name, &args.to_string()).await?;
             permissions::authorize(Some(&self.bridge), "inspect_project", "{}").await?;
             let inspected = self
@@ -298,7 +314,8 @@ impl ToolHost {
             .await?;
             return self.edit(json!(command)).await;
         }
-        let command = toolbox::live_agent::command(name, &args)?
+        let command = toolbox::live_agent::command(name, &args)
+            .inspect_err(report_input)?
             .ok_or_else(|| format!("Unknown live tool: {name}"))?;
         permissions::authorize(Some(&self.bridge), name, &args.to_string()).await?;
         if let auris_session::live_agent::Command::RepairLyrics { request } = &command {
@@ -312,6 +329,10 @@ impl ToolHost {
             // The desktop answers with the whole audition; its report is the production record.
             let report = reply["audition"]["report"].clone();
             if let Some(revision) = report["revision"].as_u64() {
+                let identity = report["content_revision"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .zip(report["document_instance"].as_str().map(str::to_owned));
                 let range = report["range"]["start_bar"]
                     .as_u64()
                     .zip(report["range"]["bars"].as_u64());
@@ -321,8 +342,33 @@ impl ToolHost {
                     .as_array()
                     .and_then(|tracks| tracks.first())
                     .and_then(|t| t["track"].as_u64());
+                self.bridge.observe_production(
+                    name,
+                    revision,
+                    identity.as_ref().map(|(r, i)| (r.as_str(), i.as_str())),
+                    range,
+                    solo_track,
+                    report,
+                )?;
+            }
+        } else if reply["ok"] == true && name == "inspect_audio" {
+            let inspection = &reply["inspection"];
+            if let Some(revision) = inspection["revision"].as_u64() {
+                let identity = inspection["content_revision"]
+                    .as_str()
+                    .zip(inspection["document_instance"].as_str());
+                let mut summary = inspection["measurements"].clone();
+                // Keep per-bar/per-event harmony arrays out of the bounded evidence ledger so
+                // wide 32-bar inspections stay well under the 16 KiB evidence cap.
+                if let Some(object) = summary.as_object_mut() {
+                    object.remove("harmony_at_bar_starts");
+                    object.remove("harmony_events");
+                    object.remove("tracks");
+                }
+                let range = summary["start_bar"].as_u64().zip(summary["bars"].as_u64());
+                let track = summary["track"].as_u64();
                 self.bridge
-                    .observe_production(name, revision, range, solo_track, report)?;
+                    .observe_production(name, revision, identity, range, track, summary)?;
             }
         } else if reply["ok"] == true && name == "edit_timeline" {
             let mut value: Value = reply["text"]
@@ -371,6 +417,28 @@ fn attach_style_guidance(args: &Value, result: &mut Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn note_shape_keeps_detailed_filters_in_help() {
+        let native = ToolHost::definitions()
+            .into_iter()
+            .find(|t| t.name == "edit_notes")
+            .unwrap();
+        assert!(native.description.contains("tool_help"));
+        assert!(!native.parameters.to_string().contains("groove_from"));
+        let reply = toolbox::runtime::call_live_reference(
+            "tool_help",
+            serde_json::json!({"name":"edit_notes","operation":"shape"}),
+        )
+        .unwrap()
+        .unwrap();
+        let value: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        assert!(value["parameters"].to_string().contains("groove_from"));
+        assert!(
+            toolbox::live_agent::command("edit_notes", &value["examples"][0])
+                .unwrap()
+                .is_some()
+        );
+    }
 
     #[test]
     fn choosing_a_style_returns_its_pages_and_other_timeline_edits_do_not() {
@@ -475,6 +543,32 @@ mod tests {
                 .unwrap();
         }
         edit(json!({"phase":"arrangement","foreground":[2]})).await;
+    }
+
+    #[tokio::test]
+    async fn reference_catalog_tracks_the_current_models_audio_support() {
+        let (bridge, commands, events) = crate::worker::test_bridge();
+        let host = ToolHost::new(bridge.clone());
+        for hearing in [false, true, false] {
+            bridge.set_hearing(hearing);
+            let owner = async {
+                let request = next_event(&events).await;
+                assert_eq!(request["tool"], "capabilities");
+                commands
+                    .send(
+                        json!({"event":"permission_result","id":request["id"],"ok":true})
+                            .to_string(),
+                    )
+                    .unwrap();
+            };
+            let (reply, ()) = tokio::join!(host.call("capabilities", json!({})), owner);
+            let view: Value =
+                serde_json::from_str(reply.unwrap()["text"].as_str().unwrap()).unwrap();
+            assert_eq!(
+                view["tools"].as_array().unwrap().contains(&json!("listen")),
+                hearing
+            );
+        }
     }
 
     #[tokio::test]

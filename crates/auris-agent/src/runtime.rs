@@ -21,6 +21,9 @@ use std::time::Instant;
 /// effort dropped for this run rather than failing every request. That holds behind the
 /// OpenAI-compatible dialect too, where the same server answers.
 pub(super) async fn preflight(options: &mut Options) -> Result<bool, String> {
+    if options.relay || options.provider == Provider::ChatGpt {
+        return Ok(true);
+    }
     if options.provider != Provider::Ollama {
         if let Some(origin) = options.url.as_deref().and_then(ollama_origin)
             && let Some(shown) = ollama_show(&origin, options).await
@@ -40,7 +43,7 @@ pub(super) async fn preflight(options: &mut Options) -> Result<bool, String> {
         .timeout(MODEL_LIST_PATIENCE)
         .json(&serde_json::json!({"model":options.model}));
     if let Some(key) = &options.key {
-        request = request.bearer_auth(key);
+        request = request.bearer_auth(key.expose());
     }
     let shown: serde_json::Value = request
         .send()
@@ -87,7 +90,7 @@ async fn ollama_show(origin: &str, options: &Options) -> Option<serde_json::Valu
         .timeout(MODEL_LIST_PATIENCE)
         .json(&serde_json::json!({"model":options.model}));
     if let Some(key) = &options.key {
-        request = request.bearer_auth(key);
+        request = request.bearer_auth(key.expose());
     }
     request
         .send()
@@ -108,6 +111,9 @@ async fn ollama_show(origin: &str, options: &Options) -> Option<serde_json::Valu
 pub(super) async fn hears(options: &Options) -> bool {
     if options.provider != Provider::OpenAi {
         return false;
+    }
+    if options.relay {
+        return true;
     }
     let Some(origin) = options.url.as_deref().and_then(ollama_origin) else {
         return true;
@@ -784,6 +790,32 @@ mod tests {
         };
         let agent = build_for_worker(&options, None, false).unwrap();
         let guard = Guard::new(&agent, Some(32768), 4096).await.unwrap();
+        let definitions = agent.tool_definitions(None).await.unwrap();
+        let items = serde_json::to_value(&definitions).unwrap();
+        let mut sizes: Vec<_> = items
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| {
+                (
+                    estimated_tokens(&item.to_string()),
+                    item["name"].as_str().unwrap_or("?"),
+                )
+            })
+            .collect();
+        sizes.sort_unstable_by(|a, b| b.cmp(a));
+        eprintln!(
+            "native tools={} definitions={} preamble={} output={} total={} remaining={}",
+            sizes.len(),
+            estimated_tokens(&items.to_string()),
+            estimated_tokens(agent.run_spec().preamble.as_deref().unwrap_or_default()),
+            4096,
+            guard.schema_tokens,
+            32768usize.saturating_sub(guard.schema_tokens)
+        );
+        for (tokens, name) in sizes {
+            eprintln!("{tokens:5} {name}");
+        }
         assert!(
             guard.schema_tokens + 1024 <= 32768,
             "catalog estimate {} leaves too little default context",

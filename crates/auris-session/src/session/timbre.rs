@@ -208,7 +208,7 @@ impl TimbreMapControl {
         &self.cancelled
     }
     /// Whether `other` is a clone of this control rather than another run's.
-    pub(super) fn same_run(&self, other: &Self) -> bool {
+    pub fn same_run(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.cancelled, &other.cancelled)
     }
     pub(super) fn check(&self) -> Result<(), SessionError> {
@@ -240,6 +240,7 @@ pub struct TimbreMap {
     /// How many mapped sounds play in the plugin worker process.
     pub worker_sounds: usize,
     groups: TimbreGroups,
+    raw_rows: Vec<Vec<f64>>,
     characters: Vec<TimbreCharacter>,
     envelopes: Vec<Option<SoundEnvelope>>,
     summaries: Vec<TimbreCluster>,
@@ -389,6 +390,12 @@ impl Session {
         }
     }
 
+    /// Identifies the active document's sound catalog for a frontend's cached timbre map.
+    /// Changes to loaded SoundFonts, settings or configured plugin paths change this identity.
+    pub fn timbre_map_scope(&self, plugin_paths: &[std::path::PathBuf]) -> String {
+        self.sound_library_scope(plugin_paths)
+    }
+
     /// The timbre cluster that each track's sound was measured into, in track order.
     ///
     /// Only what the map actually measured is answered for: a melodic track playing a
@@ -508,6 +515,7 @@ impl TimbreMapJob {
             limited: index.limited,
             worker_sounds: index.worker_sounds,
             groups,
+            raw_rows: index.rows,
             characters: index.characters,
             envelopes: index.envelopes,
             summaries,
@@ -645,6 +653,32 @@ impl TimbreMap {
         neighbors.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
         neighbors.truncate(limit);
         neighbors
+    }
+
+    /// Orders measured sounds by acoustic resemblance to a monophonic audio query.
+    ///
+    /// Returns every measured sound index paired with its relative mismatch (smaller is closer).
+    pub fn nearest_to_audio(
+        &self,
+        query: &super::AudioTimbreQuery,
+    ) -> Result<Vec<(usize, f64)>, SessionError> {
+        let axes: Vec<[f64; 4]> = self
+            .axes()
+            .into_iter()
+            .zip(&self.characters)
+            .map(|(a, c)| [a.brightness, a.attack, c.sustain.clamp(0.0, 1.0), a.noise])
+            .collect();
+        let distances = auris_dsp::timbre::audio_query_distances(
+            &self.raw_rows,
+            &axes,
+            &query.observations,
+            query.observed_attack_axis(),
+            query.observed_sustain_ratio(),
+        )
+        .map_err(failure)?;
+        let mut ranked: Vec<(usize, f64)> = distances.into_iter().enumerate().collect();
+        ranked.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+        Ok(ranked)
     }
 }
 
@@ -880,6 +914,7 @@ mod tests {
             limited: false,
             worker_sounds: 0,
             groups,
+            raw_rows: vec![],
             summaries,
             sample_rate: 48_000.,
             registry: crate::default_registry(auris_sampler::SoundFontBank::shared()),
