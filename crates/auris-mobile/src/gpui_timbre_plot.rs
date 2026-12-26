@@ -11,6 +11,18 @@ use crate::gpui_roll::pointer_input::{Pointer, pointer_input};
 
 use super::{Key, PianoRoll, button, default_cluster_color, line, plot, search, t};
 
+#[derive(Clone, Copy)]
+struct Frame {
+    extent: f32,
+    focus: Option<[f32; 3]>,
+}
+
+impl Frame {
+    fn camera(self, view: plot::TimbreView, bounds: Bounds<Pixels>) -> plot::Projection {
+        viewport(view, self.extent, bounds).focused(self.focus)
+    }
+}
+
 pub(super) struct Orbit {
     start: Point<Pixels>,
     last: Point<Pixels>,
@@ -82,16 +94,7 @@ impl PianoRoll {
         cx: &Context<Self>,
     ) -> Div {
         let state = &self.timbre_finder;
-        let (positions, extent) = plot::plot_data(&map.positions());
-        let positions = Arc::new(positions);
-        let painted = positions.clone();
-        let view = state.camera;
         let selected = state.selected;
-        let colors: Vec<_> = map
-            .clusters()
-            .iter()
-            .map(|&group| rgb(default_cluster_color(group).0))
-            .collect();
         let highlighted: BTreeSet<_> = search::ranked_sounds(
             map,
             &state.query,
@@ -105,17 +108,63 @@ impl PianoRoll {
         .map(|(i, _)| i)
         .collect();
 
+        self.render_sound_plot(
+            &map.positions(),
+            map.clusters(),
+            selected,
+            highlighted,
+            Key::TimbreMapGeometry,
+            cx,
+        )
+        .child(self.render_timbre_naming(cx))
+        .child(
+            div().flex().flex_wrap().gap(px(6.)).text_sm().children(
+                map.cluster_summaries()
+                    .iter()
+                    .map(|group| self.timbre_group_label(map, group)),
+            ),
+        )
+    }
+
+    pub(super) fn render_sound_plot(
+        &self,
+        positions: &[[f64; 3]],
+        clusters: &[usize],
+        selected: Option<usize>,
+        highlighted: BTreeSet<usize>,
+        geometry: Key,
+        cx: &Context<Self>,
+    ) -> Div {
+        let state = &self.timbre_finder;
+        let (positions, extent) = plot::plot_data(positions);
+        let frame = Frame {
+            extent,
+            focus: state.zoomed.then(|| {
+                selected
+                    .and_then(|i| positions.get(i).copied())
+                    .unwrap_or_default()
+            }),
+        };
+        let positions = Arc::new(positions);
+        let painted = positions.clone();
+        let view = state.camera;
+        let colors: Vec<_> = clusters
+            .iter()
+            .map(|&group| rgb(default_cluster_color(group).0))
+            .collect();
         let surface = div()
             .id("timbre-orbit")
             .relative()
             .w_full()
-            .h(px(225.))
+            .flex_shrink_0()
+            .overflow_hidden()
+            .h(px(300.))
             .bg(rgb(palette().background))
             .child(
                 canvas(
                     |_, _, _| {},
                     move |bounds, (), window, _| {
-                        let camera = viewport(view, extent, bounds);
+                        let camera = frame.camera(view, bounds);
                         paint_box(&camera, bounds, extent, window);
                         let mut markers: Vec<_> = painted
                             .iter()
@@ -148,35 +197,41 @@ impl PianoRoll {
                 .size_full(),
             );
         let surface = pointer_input(surface, cx, move |host, bounds, phase, position, cx| {
-            host.timbre_orbit(bounds, phase, position, &positions, extent, cx);
+            host.timbre_orbit(bounds, phase, position, &positions, frame, cx);
         });
         div()
             .flex()
             .flex_col()
             .gap(px(6.))
-            .child(view_buttons(
-                "timbre-orbit-view",
-                state.camera,
-                cx,
-                |view| {
+            .child(
+                view_buttons("timbre-orbit-view", state.camera, cx, |view| {
                     view.timbre_finder.orbit = None;
                     Some(&mut view.timbre_finder.camera)
-                },
-            ))
+                })
+                .child(
+                    button(
+                        "sound-map-zoom",
+                        t(if state.zoomed {
+                            Key::CmdZoomOut
+                        } else {
+                            Key::CmdZoomIn
+                        }),
+                    )
+                    .min_h(px(44.))
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        let finder = &mut view.timbre_finder;
+                        finder.orbit = None;
+                        finder.zoomed = !finder.zoomed;
+                        cx.notify();
+                    })),
+                ),
+            )
             .child(surface)
             .child(
                 div()
                     .text_sm()
                     .text_color(rgb(palette().muted))
-                    .child(t(Key::TimbreMapGeometry)),
-            )
-            .child(self.render_timbre_naming(cx))
-            .child(
-                div().flex().flex_wrap().gap(px(6.)).text_sm().children(
-                    map.cluster_summaries()
-                        .iter()
-                        .map(|group| self.timbre_group_label(map, group)),
-                ),
+                    .child(t(geometry)),
             )
     }
 
@@ -186,7 +241,7 @@ impl PianoRoll {
         phase: Pointer,
         position: Point<Pixels>,
         positions: &[[f32; 3]],
-        extent: f32,
+        frame: Frame,
         cx: &mut Context<Self>,
     ) {
         match phase {
@@ -221,13 +276,17 @@ impl PianoRoll {
                     && bounds.contains(&position)
                     && let Some(index) = pick(
                         self.timbre_finder.camera,
-                        extent,
+                        frame,
                         bounds,
                         position,
                         positions,
                     )
                 {
-                    self.select_timbre_sound(index, false, cx);
+                    if self.timbre_finder.drums.is_some() {
+                        self.select_kit(index, cx);
+                    } else {
+                        self.select_timbre_sound(index, false, cx);
+                    }
                 }
             }
             Pointer::Cancel => self.timbre_finder.orbit = None,
@@ -237,12 +296,12 @@ impl PianoRoll {
 
 fn pick(
     view: plot::TimbreView,
-    extent: f32,
+    frame: Frame,
     bounds: Bounds<Pixels>,
     at: Point<Pixels>,
     points: &[[f32; 3]],
 ) -> Option<usize> {
-    let camera = viewport(view, extent, bounds);
+    let camera = frame.camera(view, bounds);
     points
         .iter()
         .copied()

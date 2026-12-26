@@ -53,6 +53,7 @@ pub(super) struct TimbreFinder {
     cached_drums: Option<drums::Finder>,
     pane: Pane,
     camera: TimbreView,
+    zoomed: bool,
     orbit: Option<surface::Orbit>,
     selected: Option<usize>,
     similar_to: Option<usize>,
@@ -75,6 +76,7 @@ impl TimbreFinder {
     }
 
     pub(super) fn clear_selection(&mut self) {
+        self.zoomed = false;
         self.cancel_preview();
         self.metadata.reset_names();
         self.metadata.editing_category = false;
@@ -116,6 +118,7 @@ impl PianoRoll {
             self.timbre_finder.cached_drums = state.completed();
         }
         self.timbre_colours.cancel();
+        self.timbre_finder.zoomed = false;
         self.timbre_finder.orbit = None;
         self.timbre_finder.metadata.cancel_naming();
         self.stop_timbre_preview();

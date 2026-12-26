@@ -14,6 +14,7 @@ pub(super) struct Finder {
     selected: Option<usize>,
     similar: Option<usize>,
     filters: bool,
+    plot_open: bool,
     targets: [usize; 3],
     group: Option<usize>,
     query: String,
@@ -125,6 +126,19 @@ impl PianoRoll {
         })
     }
 
+    pub(super) fn select_kit(&mut self, index: usize, cx: &mut Context<Self>) {
+        if !self
+            .current_kits()
+            .is_some_and(|map| index < map.points().len())
+        {
+            return;
+        }
+        if let Some(state) = &mut self.timbre_finder.drums {
+            state.selected = Some(index);
+            self.audition_kit(index, DrumPreviewKind::Beat, cx);
+        }
+    }
+
     fn audition_kit(&mut self, index: usize, kind: DrumPreviewKind, cx: &mut Context<Self>) {
         self.stop_timbre_preview();
         let (Ok(editor), Some(map)) = (&self.editor, self.current_kits()) else {
@@ -188,6 +202,46 @@ impl PianoRoll {
                 (!map.skipped.is_empty())
                     .then(|| format!("{} {}", t(Key::TimbreMapSkipped), map.skipped.len())),
             );
+        rows = rows.child(
+            button("kit-plot", t(Key::SoundMap))
+                .when(state.plot_open, |b| b.bg(rgb(palette().selected)))
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.timbre_finder.orbit = None;
+                    if let Some(s) = &mut view.timbre_finder.drums {
+                        s.plot_open = !s.plot_open;
+                        cx.notify();
+                    }
+                })),
+        );
+        let targets = search::drum_targets(state.targets);
+        let mut kits = search::rows(map, &targets, state.similar, state.group);
+        let words = state.query.to_lowercase();
+        if !words.is_empty() {
+            kits.retain(|(i, _)| {
+                let p = &map.points()[*i];
+                let text = format!("{} {} {}", p.sound.name, p.library, p.tags).to_lowercase();
+                words.split_whitespace().all(|w| text.contains(w))
+            });
+        }
+        if state.plot_open {
+            let highlighted = kits
+                .iter()
+                .filter(|(_, distance)| distance.is_some())
+                .take(5)
+                .map(|(i, _)| *i)
+                .collect();
+            rows = rows.child(
+                self.render_sound_plot(
+                    &map.positions(),
+                    map.clusters(),
+                    state.selected,
+                    highlighted,
+                    Key::DrumMapGeometry,
+                    cx,
+                )
+                .flex_shrink_0(),
+            );
+        }
         if let Some(index) = state.selected {
             let point = &map.points()[index];
             rows = rows
@@ -233,7 +287,6 @@ impl PianoRoll {
             rows = rows.child(t(Key::DrumMapSelect));
         }
         let query = state.query.clone();
-        let targets = search::drum_targets(state.targets);
         let filtered = state.similar.is_some()
             || !query.is_empty()
             || !targets.is_empty()
@@ -329,15 +382,6 @@ impl PianoRoll {
                 })),
             );
         }
-        let words = state.query.to_lowercase();
-        let mut kits = search::rows(map, &targets, state.similar, state.group);
-        if !words.is_empty() {
-            kits.retain(|(i, _)| {
-                let p = &map.points()[*i];
-                let text = format!("{} {} {}", p.sound.name, p.library, p.tags).to_lowercase();
-                words.split_whitespace().all(|w| text.contains(w))
-            });
-        }
         if kits.is_empty() {
             return rows.child(t(Key::TimbreSearchEmpty));
         }
@@ -368,10 +412,7 @@ impl PianoRoll {
                 .flex_shrink_0()
                 .when(state.selected == Some(i), |b| b.bg(rgb(palette().selected)))
                 .on_click(cx.listener(move |view, _, _, cx| {
-                    if let Some(s) = &mut view.timbre_finder.drums {
-                        s.selected = Some(i);
-                        view.audition_kit(i, DrumPreviewKind::Beat, cx);
-                    }
+                    view.select_kit(i, cx);
                 }))
         }))
     }
