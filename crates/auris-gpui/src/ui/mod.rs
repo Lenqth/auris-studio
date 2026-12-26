@@ -179,6 +179,7 @@ pub mod transport_bar;
 mod transport_position;
 mod tuning;
 pub mod typing_panel;
+pub(crate) mod untuned;
 pub(crate) mod updates;
 pub(crate) mod video_export;
 pub(crate) mod visualizer;

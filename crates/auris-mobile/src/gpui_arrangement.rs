@@ -970,9 +970,11 @@ impl PianoRoll {
         if let Some(menu) = self.structure_menu(cx) {
             return menu;
         }
-        let Ok(editor) = &self.editor else {
+        let Ok(editor) = &mut self.editor else {
             return div();
         };
+        editor.refresh_tuning_warnings();
+        let editor = &*editor;
         let signatures = editor.signatures();
         let timeline_end = editor.timeline_end();
         let track_view = self.panel == Panel::Tracks;
@@ -1499,6 +1501,7 @@ impl PianoRoll {
                                         index + 1,
                                         track.name
                                     )))
+                                    .children(super::controls::tuning_badge(track))
                                     .children(status),
                             )
                             .children({

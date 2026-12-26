@@ -67,6 +67,7 @@ pub(super) struct Row {
 pub(super) struct TrackRow<'a> {
     pub(super) id: TrackId,
     pub(super) name: &'a str,
+    pub(super) untuned: bool,
     pub(super) color: u32,
     pub(super) selected: bool,
 }
@@ -237,10 +238,16 @@ struct ClipDraft {
     joining: bool,
 }
 
+#[cfg(any(test, feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
+#[path = "../../auris-gpui/src/ui/untuned.rs"]
+mod untuned;
+
 pub(super) struct Editor {
     #[cfg(any(test, feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
     pub(super) drum_mode: DrumRowsMode,
     session: Session,
+    #[cfg(any(test, feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
+    untuned: untuned::UntunedTracks,
     #[cfg(any(test, feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
     problems: Option<auris_session::lint::LintReport>,
     #[cfg(any(test, feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
@@ -371,6 +378,8 @@ impl Editor {
             #[cfg(any(test, feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
             audio_check: audio_check::State::new(session.revision()),
             session,
+            #[cfg(any(test, feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
+            untuned: Default::default(),
             selected,
             selected_clip: None,
             #[cfg(any(test, feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
@@ -1357,9 +1366,9 @@ impl Editor {
         Ok(())
     }
 
-    #[cfg(any(feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
-    pub(super) fn untuned_track_count(&mut self) -> usize {
-        self.session.tracks_playing_untuned().len()
+    #[cfg(any(test, feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
+    pub(super) fn refresh_tuning_warnings(&mut self) -> usize {
+        self.untuned.refresh(&mut self.session).len()
     }
 
     #[cfg(any(feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
@@ -2643,6 +2652,7 @@ impl Editor {
             .map(move |track| TrackRow {
                 id: track.id,
                 name: &track.name,
+                untuned: self.untuned.contains(self.session.revision(), track.id),
                 color: track.color.0,
                 selected: track.id == selected,
             })
@@ -5263,6 +5273,20 @@ mod tests {
         assert_eq!(reopened.roll_notes().next(), Some(moved));
         assert_eq!(reopened.loop_region(), Some(region));
         assert_eq!(reopened.roll_bars(), Some(1..=3));
+    }
+
+    #[test]
+    fn built_in_tracks_have_no_tuning_warning_in_31_edo() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut editor = Editor::open(temp.path(), SessionOptions::headless()).unwrap();
+        editor.add_track(true).unwrap();
+        editor
+            .session
+            .set_tuning_preset(auris_session::prelude::TuningPreset::Edo(31))
+            .unwrap();
+        assert_eq!(editor.refresh_tuning_warnings(), 0);
+        assert!(editor.track_rows().len() >= 2);
+        assert!(editor.track_rows().all(|row| !row.untuned));
     }
 
     #[test]
