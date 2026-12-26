@@ -762,6 +762,12 @@ impl Approval {
                 "clip curve operation",
                 agent_approval::edit_details(editor.session(), &command, ui_language())?,
             ),
+            Command::EditDynamics {
+                clip, operation, ..
+            } => (
+                "working with dynamic markings",
+                agent_modes::dynamics_details(*clip, operation, ui_language())?,
+            ),
             Command::EditGlissando { .. } => (
                 "glissando operation",
                 agent_approval::edit_details(editor.session(), &command, ui_language())?,
