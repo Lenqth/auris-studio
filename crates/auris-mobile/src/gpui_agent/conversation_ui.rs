@@ -332,8 +332,7 @@ impl PianoRoll {
                         .get(ui_language()),
                     )
                     .on_click(cx.listener(move |view, _, _, cx| {
-                        view.agent.history.archived = archive;
-                        view.agent.history.close_menu();
+                        view.agent.select_history_tab(archive);
                         view.agent_operation(Operation::Archive(archive_id.clone(), archive), cx);
                     })),
                 )
@@ -431,8 +430,7 @@ impl PianoRoll {
                             palette().surface
                         }))
                         .on_click(cx.listener(move |view, _, _, cx| {
-                            view.agent.history.archived = archived;
-                            view.agent.history.close_menu();
+                            view.agent.select_history_tab(archived);
                             cx.notify();
                         }))
                     })),
@@ -447,6 +445,7 @@ impl PianoRoll {
             .child(
                 div()
                     .id("agent-conversation-list")
+                    .track_scroll(&self.agent.history_list_scroll)
                     .overflow_y_scroll()
                     .flex_1()
                     .min_h_0()

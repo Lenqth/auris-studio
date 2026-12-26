@@ -11,6 +11,7 @@ pub(super) struct Picker {
     pending: Option<mpsc::Receiver<Result<String, String>>>,
     models: Vec<ModelOption>,
     pub(super) query: String,
+    list_scroll: ScrollHandle,
     matches: Vec<usize>,
     error: Option<String>,
 }
@@ -73,7 +74,10 @@ impl Picker {
 
     pub(super) fn search(&mut self, query: &str) {
         self.command_connection = None;
-        self.query = query.to_owned();
+        if self.query != query {
+            self.list_scroll.set_offset(Default::default());
+            self.query = query.to_owned();
+        }
         self.matches = model_search::matches(query, &self.models);
     }
 
@@ -193,6 +197,7 @@ impl PianoRoll {
         let settings = &self.agent.settings;
         let mut list = div()
             .id("agent-model-list")
+            .track_scroll(&picker.list_scroll)
             .flex()
             .flex_col()
             .gap(px(6.))

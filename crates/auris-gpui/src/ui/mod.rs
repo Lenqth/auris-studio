@@ -7,7 +7,7 @@
 //! Note: Several helper modules still live in this directory without being declared here because
 //! `crates/auris-mobile` includes them directly via `#[path = "../../auris-gpui/src/ui/..."]`
 //! (e.g. `agent_approval`, `agent_chat/model_search`, `agent_messages`, `agent_selection`,
-//! `agent_stream`, `agent_tool_events`, `agent_transcript`, `agent_usage`,
+//! `agent_stream`, `agent_tool_events`, `agent_usage`,
 //! `agent_vocal_progress`, `attachment_feedback`, `workshop_ui`).
 
 mod about;
@@ -18,6 +18,10 @@ pub(crate) mod agent_limits;
 #[allow(dead_code)]
 pub(crate) mod agent_messages;
 pub(crate) mod agent_terminal;
+// Exercise Android transcript helpers on the host without linking them into the desktop app.
+#[cfg(test)]
+#[allow(dead_code)]
+mod agent_transcript;
 // Shared with `crates/auris-mobile` via `#[path]`; desktop uses translated effort labels for CLI pickers.
 #[allow(dead_code)]
 pub(crate) mod reasoning_options;
