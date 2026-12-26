@@ -23,17 +23,31 @@ impl Frame {
     }
 }
 
+#[derive(Default)]
+pub(in crate::gpui_roll) struct PlotState {
+    camera: plot::TimbreView,
+    pub(super) zoomed: bool,
+    pub(super) orbit: Option<Orbit>,
+}
+
+type ActivePlot = fn(&mut PianoRoll) -> Option<&mut PlotState>;
+
+pub(in crate::gpui_roll) struct SoundPlot<'a> {
+    pub positions: &'a [[f64; 3]],
+    pub clusters: &'a [usize],
+    pub selected: Option<usize>,
+    pub highlighted: BTreeSet<usize>,
+    pub active: ActivePlot,
+    pub select: fn(&mut PianoRoll, usize, &mut Context<PianoRoll>),
+}
+
 pub(super) struct Orbit {
     start: Point<Pixels>,
     last: Point<Pixels>,
     moving: bool,
 }
 
-pub(in crate::gpui_roll) fn viewport(
-    camera: plot::TimbreView,
-    extent: f32,
-    bounds: Bounds<Pixels>,
-) -> plot::Projection {
+fn viewport(camera: plot::TimbreView, extent: f32, bounds: Bounds<Pixels>) -> plot::Projection {
     plot::Projection::new(
         camera,
         extent,
@@ -42,15 +56,15 @@ pub(in crate::gpui_roll) fn viewport(
     )
 }
 
-pub(in crate::gpui_roll) fn screen(bounds: Bounds<Pixels>, [x, y, _]: [f32; 3]) -> Point<Pixels> {
+fn screen(bounds: Bounds<Pixels>, [x, y, _]: [f32; 3]) -> Point<Pixels> {
     point(bounds.left() + px(x), bounds.top() + px(y))
 }
 
-pub(in crate::gpui_roll) fn view_buttons(
+fn view_buttons(
     id: &'static str,
     camera: plot::TimbreView,
     cx: &Context<PianoRoll>,
-    active_camera: fn(&mut PianoRoll) -> Option<&mut plot::TimbreView>,
+    active: ActivePlot,
 ) -> Div {
     div()
         .flex()
@@ -64,7 +78,9 @@ pub(in crate::gpui_roll) fn view_buttons(
                     tab.bg(rgb(palette().selected))
                 })
                 .on_click(cx.listener(move |view, _, _, cx| {
-                    if let Some(camera) = active_camera(view) {
+                    if let Some(state) = active(view) {
+                        state.orbit = None;
+                        let camera = &mut state.camera;
                         camera.set_view(i);
                     }
                     cx.notify();
@@ -78,7 +94,9 @@ pub(in crate::gpui_roll) fn view_buttons(
                     button((id, plot::VIEW_LABELS.len() + i), t(label))
                         .min_h(px(44.))
                         .on_click(cx.listener(move |view, _, _, cx| {
-                            if let Some(camera) = active_camera(view) {
+                            if let Some(state) = active(view) {
+                                state.orbit = None;
+                                let camera = &mut state.camera;
                                 camera.turn(dx, dy);
                                 cx.notify();
                             }
@@ -135,7 +153,45 @@ impl PianoRoll {
         geometry: Key,
         cx: &Context<Self>,
     ) -> Div {
-        let state = &self.timbre_finder;
+        self.timbre_finder
+            .plot
+            .render(
+                SoundPlot {
+                    positions,
+                    clusters,
+                    selected,
+                    highlighted,
+                    active: |view| Some(&mut view.timbre_finder.plot),
+                    select: |view, index, cx| {
+                        if view.timbre_finder.drums.is_some() {
+                            view.select_kit(index, cx);
+                        } else {
+                            view.select_timbre_sound(index, false, cx);
+                        }
+                    },
+                },
+                cx,
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(palette().muted))
+                    .child(t(geometry)),
+            )
+    }
+}
+
+impl PlotState {
+    pub(in crate::gpui_roll) fn render(&self, data: SoundPlot<'_>, cx: &Context<PianoRoll>) -> Div {
+        let SoundPlot {
+            positions,
+            clusters,
+            selected,
+            highlighted,
+            active,
+            select,
+        } = data;
+        let state = self;
         let (positions, extent) = plot::plot_data(positions);
         let frame = Frame {
             extent,
@@ -175,8 +231,16 @@ impl PianoRoll {
                         markers.sort_by(|a, b| b.1[2].total_cmp(&a.1[2]));
                         for (i, xyz) in markers {
                             let highlight = highlighted.contains(&i);
-                            let radius = px(if highlight { 4.5 } else { 2.8 });
-                            let color = if highlight {
+                            let radius = px(if selected == Some(i) {
+                                5.5
+                            } else if highlight {
+                                4.5
+                            } else {
+                                3.5
+                            });
+                            let color = if selected == Some(i) {
+                                rgb(palette().text)
+                            } else if highlight {
                                 rgb(palette().accent)
                             } else {
                                 colors[i]
@@ -197,18 +261,19 @@ impl PianoRoll {
                 .size_full(),
             );
         let surface = pointer_input(surface, cx, move |host, bounds, phase, position, cx| {
-            host.timbre_orbit(bounds, phase, position, &positions, frame, cx);
+            if let Some(state) = active(host)
+                && let Some(index) =
+                    state.orbit_input(bounds, phase, position, &positions, frame, cx)
+            {
+                select(host, index, cx);
+            }
         });
         div()
             .flex()
             .flex_col()
             .gap(px(6.))
             .child(
-                view_buttons("timbre-orbit-view", state.camera, cx, |view| {
-                    view.timbre_finder.orbit = None;
-                    Some(&mut view.timbre_finder.camera)
-                })
-                .child(
+                view_buttons("timbre-orbit-view", state.camera, cx, active).child(
                     button(
                         "sound-map-zoom",
                         t(if state.zoomed {
@@ -218,8 +283,8 @@ impl PianoRoll {
                         }),
                     )
                     .min_h(px(44.))
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        let finder = &mut view.timbre_finder;
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        let Some(finder) = active(view) else { return };
                         finder.orbit = None;
                         finder.zoomed = !finder.zoomed;
                         cx.notify();
@@ -227,70 +292,49 @@ impl PianoRoll {
                 ),
             )
             .child(surface)
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(palette().muted))
-                    .child(t(geometry)),
-            )
     }
 
-    fn timbre_orbit(
+    fn orbit_input(
         &mut self,
         bounds: Bounds<Pixels>,
         phase: Pointer,
         position: Point<Pixels>,
         positions: &[[f32; 3]],
         frame: Frame,
-        cx: &mut Context<Self>,
-    ) {
+        cx: &mut Context<PianoRoll>,
+    ) -> Option<usize> {
         match phase {
             Pointer::Start => {
-                self.timbre_finder.orbit = Some(Orbit {
+                self.orbit = Some(Orbit {
                     start: position,
                     last: position,
                     moving: false,
                 });
             }
             Pointer::Move => {
-                let Some(orbit) = &mut self.timbre_finder.orbit else {
-                    return;
+                let Some(orbit) = &mut self.orbit else {
+                    return None;
                 };
                 let offset = position - orbit.start;
                 if !orbit.moving && offset.x.abs().max(offset.y.abs()) < px(5.) {
-                    return;
+                    return None;
                 }
                 orbit.moving = true;
                 let delta = position - orbit.last;
                 orbit.last = position;
-                self.timbre_finder
-                    .camera
+                self.camera
                     .turn(f32::from(delta.x) * 0.5, f32::from(delta.y) * -0.5);
                 cx.notify();
             }
             Pointer::End => {
-                let Some(orbit) = self.timbre_finder.orbit.take() else {
-                    return;
-                };
-                if !orbit.moving
-                    && bounds.contains(&position)
-                    && let Some(index) = pick(
-                        self.timbre_finder.camera,
-                        frame,
-                        bounds,
-                        position,
-                        positions,
-                    )
-                {
-                    if self.timbre_finder.drums.is_some() {
-                        self.select_kit(index, cx);
-                    } else {
-                        self.select_timbre_sound(index, false, cx);
-                    }
+                let orbit = self.orbit.take()?;
+                if !orbit.moving && bounds.contains(&position) {
+                    return pick(self.camera, frame, bounds, position, positions);
                 }
             }
-            Pointer::Cancel => self.timbre_finder.orbit = None,
+            Pointer::Cancel => self.orbit = None,
         }
+        None
     }
 }
 
@@ -316,12 +360,7 @@ fn pick(
         .map(|(i, _, _)| i)
 }
 
-pub(in crate::gpui_roll) fn dot(
-    at: Point<Pixels>,
-    radius: Pixels,
-    color: Rgba,
-    window: &mut Window,
-) {
+fn dot(at: Point<Pixels>, radius: Pixels, color: Rgba, window: &mut Window) {
     window.paint_quad(
         fill(
             Bounds::new(at - point(radius, radius), size(radius * 2., radius * 2.)),
@@ -331,7 +370,7 @@ pub(in crate::gpui_roll) fn dot(
     );
 }
 
-pub(in crate::gpui_roll) fn segment(
+fn segment(
     camera: &plot::Projection,
     bounds: Bounds<Pixels>,
     points: [[f32; 3]; 2],
@@ -343,12 +382,7 @@ pub(in crate::gpui_roll) fn segment(
     }
 }
 
-pub(in crate::gpui_roll) fn paint_box(
-    camera: &plot::Projection,
-    bounds: Bounds<Pixels>,
-    extent: f32,
-    window: &mut Window,
-) {
+fn paint_box(camera: &plot::Projection, bounds: Bounds<Pixels>, extent: f32, window: &mut Window) {
     let corners = camera.corners();
     for fixed in 0..3 {
         let mut axis = [0.; 3];

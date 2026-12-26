@@ -1,7 +1,7 @@
 //! The desktop voice finder in a single scrolling singer inspector.
 use super::*;
 use crate::gpui_roll::palette;
-use crate::gpui_roll::{timbre_finder::plot::TimbreView, voice_finder::*};
+use crate::gpui_roll::{timbre_finder::surface::PlotState, voice_finder::*};
 use auris_session::{
     voice_ranges::RangeScanReport,
     voice_timbres::{PREVIEW_PITCH, VoiceMap, VoiceMapControl},
@@ -23,8 +23,7 @@ pub(super) struct Finder {
     targets: [usize; 3],
     source: usize,
     manual: (u8, u8),
-    map_orbit: Option<plot::Orbit>,
-    camera: TimbreView,
+    plot: PlotState,
     pending: Option<Arc<AtomicBool>>,
     playing: Option<auris_session::OutputPreviewStatus>,
     pitch: Option<u8>,
@@ -123,8 +122,7 @@ impl PianoRoll {
             targets: [0; 3],
             source: 0,
             manual: (0, 0),
-            map_orbit: None,
-            camera: Default::default(),
+            plot: Default::default(),
             pending: None,
             playing: None,
             pitch: None,
@@ -242,13 +240,6 @@ impl PianoRoll {
         f.scroll.set_offset(Default::default());
         self.audition_mapped_voice(PREVIEW_PITCH, cx);
         cx.notify();
-    }
-
-    fn map_camera(&mut self, camera: TimbreView, cx: &mut Context<Self>) {
-        if let Some(f) = self.finder() {
-            f.camera = camera;
-            cx.notify();
-        }
     }
 
     fn play_mapped_voice(
@@ -658,13 +649,8 @@ impl PianoRoll {
                     page = page.child(t(Key::VoiceMapSelect));
                 }
                 page = page
-                    .child(crate::gpui_roll::timbre_finder::surface::view_buttons("voice-view", f.camera,cx, |v| {
-                        let f = v.finder()?;
-                        f.map_orbit = None;
-                        Some(&mut f.camera)
-                    }))
                     .child(section(
-                        plot::render(map, f.selected, highlighted_voices(&rows,!targets.is_empty()||fits.is_some()).collect(), f.camera, cx).into_any_element(),
+                        plot::render(map, f, highlighted_voices(&rows,!targets.is_empty()||fits.is_some()).collect(), cx).into_any_element(),
                     ))
                     .child(c.text(t(Key::VoiceMapGeometry).to_owned(),VoiceFinderText::Caption))
                     .child(div().flex().flex_wrap().flex_shrink_0().gap(gap).children(map.cluster_summaries().iter().map(|group| {

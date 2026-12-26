@@ -212,7 +212,7 @@ impl PianoRoll {
             button("kit-plot", t(Key::SoundMap))
                 .when(state.plot_open, |b| b.bg(rgb(palette().selected)))
                 .on_click(cx.listener(|view, _, _, cx| {
-                    view.timbre_finder.orbit = None;
+                    view.timbre_finder.plot.orbit = None;
                     if let Some(s) = &mut view.timbre_finder.drums {
                         s.plot_open = !s.plot_open;
                         cx.notify();
