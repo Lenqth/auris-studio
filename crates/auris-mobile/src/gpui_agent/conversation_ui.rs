@@ -723,10 +723,7 @@ impl PianoRoll {
                     failure_preview, tool_details, tool_mark, tool_title,
                 };
                 let title = tool_title(name, args);
-                failure = failure_preview(*ok, line, detail).map(|reason| {
-                    auris_i18n::messages::agent_interruption(&reason)
-                        .map_or(reason, |key| key.get(ui_language()).to_owned())
-                });
+                failure = failure_preview(*ok, line, detail, ui_language());
                 let key = if failure.is_some() {
                     Key::AgentTranscriptError
                 } else {
@@ -744,7 +741,7 @@ impl PianoRoll {
                         .as_ref()
                         .map(|(name, body)| (name, body))
                         .unwrap_or((&title, line));
-                    format!("{} {label} · {summary}", tool_mark(*ok, line))
+                    format!("{} {label} · {summary}", tool_mark(*ok, line, detail))
                 };
                 let body = if expanded.contains(&id) {
                     tool_details(args, detail, *ok, line, ui_language())

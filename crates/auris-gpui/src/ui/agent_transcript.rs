@@ -164,15 +164,15 @@ pub(super) fn audition_label(label: &str) -> Option<Key> {
 }
 
 /// A tool cancellation is terminal without pretending the tool itself failed.
-pub(super) fn tool_mark(ok: bool, line: &str) -> &'static str {
-    if line.is_empty() {
+pub(super) fn tool_mark(ok: bool, line: &str, detail: &str) -> &'static str {
+    if is_failure(ok, line, detail) {
+        "✗"
+    } else if line.is_empty() {
         "…"
     } else if line == "stopped" {
         "■"
-    } else if ok {
-        "✓"
     } else {
-        "✗"
+        "✓"
     }
 }
 
@@ -245,7 +245,12 @@ fn is_failure(ok: bool, line: &str, detail: &str) -> bool {
 
 /// The narrow layout can show a failure without expanding a potentially large payload.
 #[cfg(any(target_os = "android", test))]
-pub(super) fn failure_preview(ok: bool, line: &str, detail: &str) -> Option<String> {
+pub(super) fn failure_preview(
+    ok: bool,
+    line: &str,
+    detail: &str,
+    language: auris_i18n::Language,
+) -> Option<String> {
     if !is_failure(ok, line, detail) {
         return None;
     }
@@ -254,6 +259,7 @@ pub(super) fn failure_preview(ok: bool, line: &str, detail: &str) -> Option<Stri
     } else {
         detail.trim()
     };
+    let text = auris_i18n::messages::agent_interruption(text).map_or(text, |key| key.get(language));
     let mut chars = text.chars();
     let mut preview: String = chars.by_ref().take(480).collect();
     if chars.next().is_some() {
@@ -292,7 +298,7 @@ pub(super) fn entry_text(entry: &Content, language: auris_i18n::Language) -> Str
             let mut out = format!(
                 "**{}:** {} {name}  {line}",
                 t(Key::AgentTranscriptTool),
-                tool_mark(*ok, line)
+                tool_mark(*ok, line, detail)
             );
             for (key, body) in tool_fields(args, detail, is_failure(*ok, line, detail)) {
                 if !body.is_empty() {
@@ -428,8 +434,16 @@ pub(super) fn selection_text(
                 args,
                 line,
                 detail,
-                ..
+                ok,
             } => {
+                if let Some(reason) = failure_preview(*ok, line, detail, language) {
+                    let body = if open {
+                        tool_details(args, detail, *ok, line, language).unwrap_or(reason)
+                    } else {
+                        reason
+                    };
+                    return format!("{}\n{name}\n{body}", t(Key::AgentTranscriptError));
+                }
                 let mut out = format!("{}\n{name} · {line}", t(Key::AgentTranscriptTool));
                 if open {
                     out.push_str(&format!("\n{args}\n{detail}"));
@@ -527,15 +541,15 @@ mod tests {
             )
         );
         assert_eq!(
-            failure_preview(false, "Invalid input", reason).as_deref(),
+            failure_preview(false, "Invalid input", reason, lang).as_deref(),
             Some(reason)
         );
-        assert!(failure_preview(true, "done", reason).is_none());
-        assert!(failure_preview(false, "stopped", reason).is_none());
+        assert!(failure_preview(true, "done", reason, lang).is_none());
+        assert!(failure_preview(false, "stopped", reason, lang).is_none());
         assert!(tool_details("", "", true, "", lang).is_none());
         let long = "音".repeat(500);
         assert_eq!(
-            failure_preview(false, "failed", &long).unwrap(),
+            failure_preview(false, "failed", &long, lang).unwrap(),
             format!("{}…", "音".repeat(480))
         );
         assert!(
@@ -567,6 +581,37 @@ mod tests {
                 result_first
             );
         }
+    }
+
+    #[test]
+    fn selecting_a_failed_tool_uses_only_the_visible_reason_until_expanded() {
+        let language = auris_i18n::Language::Japanese;
+        let detail = format!("{}hidden tail", "音".repeat(480));
+        let transcript = ConversationTranscript {
+            messages: vec![ConversationMessage {
+                id: 7,
+                model: String::new(),
+                content: Content::Tool {
+                    name: "production_record".into(),
+                    args: "private payload".into(),
+                    ok: false,
+                    line: String::new(),
+                    detail: detail.clone(),
+                },
+            }],
+            ..Default::default()
+        };
+        let select = |ids: &[u64]| selection_text(&transcript, ids, language, str::to_owned);
+        let folded = select(&[]);
+        assert!(folded.ends_with(&format!("{}…", "音".repeat(480))));
+        assert!(!folded.contains("private payload") && !folded.contains("hidden tail"));
+        let open = select(&[7]);
+        assert!(open.find(&detail).unwrap() < open.find("private payload").unwrap());
+        assert!(saved_markdown(&transcript, language).contains("✗ production_record"));
+        assert_eq!(
+            failure_preview(false, "failed", "The agent disconnected", language).unwrap(),
+            Key::AgentWorkerDisconnected.get(language)
+        );
     }
 
     #[test]
