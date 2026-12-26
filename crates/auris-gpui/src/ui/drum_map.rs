@@ -308,26 +308,7 @@ impl AurisApp {
         map: &DrumKitMap,
         targets: &DrumTargets,
     ) -> Vec<(usize, Option<f64>)> {
-        let ranked: Vec<(usize, Option<f64>)> = match self.drum_map.similar_to {
-            Some(anchor) => map
-                .nearest(anchor, map.points().len())
-                .into_iter()
-                .map(|(i, d)| (i, Some(d)))
-                .collect(),
-            None if !targets.is_empty() => map
-                .search_character(targets)
-                .into_iter()
-                .map(|(i, d)| (i, Some(d)))
-                .collect(),
-            None => (0..map.points().len()).map(|i| (i, None)).collect(),
-        };
-        match self.drum_map.group {
-            Some(group) => ranked
-                .into_iter()
-                .filter(|(i, _)| map.clusters().get(*i) == Some(&group))
-                .collect(),
-            None => ranked,
-        }
+        super::drum_search::rows(map, targets, self.drum_map.similar_to, self.drum_map.group)
     }
 
     fn render_drum_figure(

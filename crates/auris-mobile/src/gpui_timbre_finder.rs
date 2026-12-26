@@ -27,6 +27,8 @@ mod search;
 #[path = "gpui_timbre_plot.rs"]
 pub(super) mod surface;
 
+#[path = "gpui_drum_finder.rs"]
+mod drums;
 use envelope::{EnvelopeFilter, Stage};
 pub(super) use metadata::TimbreCategories;
 use plot::TimbreView;
@@ -47,6 +49,7 @@ enum Pane {
 
 #[derive(Default)]
 pub(super) struct TimbreFinder {
+    drums: Option<drums::Finder>,
     pane: Pane,
     camera: TimbreView,
     orbit: Option<surface::Orbit>,
@@ -63,7 +66,11 @@ pub(super) struct TimbreFinder {
 
 impl TimbreFinder {
     pub(super) fn pane_index(&self) -> usize {
-        self.pane as usize
+        if self.drums.is_some() {
+            3
+        } else {
+            self.pane as usize
+        }
     }
 
     pub(super) fn clear_selection(&mut self) {
@@ -104,6 +111,7 @@ impl PianoRoll {
     }
 
     pub(super) fn close_timbre_finder(&mut self) {
+        self.timbre_finder.drums = None;
         self.timbre_colours.cancel();
         self.timbre_finder.orbit = None;
         self.timbre_finder.metadata.cancel_naming();
@@ -142,16 +150,30 @@ impl PianoRoll {
                 return;
             }
         };
+        self.timbre_finder.pitch = Some(pitch);
+        self.start_sound_preview(move |worker| job.run(worker), cx);
+    }
+
+    fn start_sound_preview(
+        &mut self,
+        render: impl FnOnce(
+            &TimbreMapControl,
+        ) -> Result<
+            std::sync::Arc<auris_session::prelude::AudioBuffer>,
+            auris_session::SessionError,
+        > + Send
+        + 'static,
+        cx: &mut Context<Self>,
+    ) {
         let control = TimbreMapControl::default();
         self.timbre_finder.preview = Some(control.clone());
-        self.timbre_finder.pitch = Some(pitch);
         self.message = None;
         cx.notify();
         cx.spawn(async move |view, cx| {
             let worker = control.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { job.run(&worker) })
+                .spawn(async move { render(&worker) })
                 .await;
             let _ = view.update(cx, |view, cx| {
                 if view.panel != Panel::TimbreMap
@@ -221,6 +243,9 @@ impl PianoRoll {
             button("timbre-back", Panel::Sound.label())
                 .on_click(cx.listener(|view, _, _, cx| view.show_panel(Panel::Sound, cx))),
         );
+        if let Some(finder) = &self.timbre_finder.drums {
+            return self.drum_finder_rows(rows, finder, cx);
+        }
         if let Some(progress) = self.timbre_scan_progress(cx) {
             return rows.child(progress);
         }

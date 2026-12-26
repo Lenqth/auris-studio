@@ -58,6 +58,7 @@ pub mod drum_editor;
 mod drum_map_label;
 mod drum_pad_ui;
 pub mod drum_pads;
+mod drum_search;
 pub mod drums;
 pub(crate) mod dynamics;
 pub mod envelope;
