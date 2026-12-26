@@ -491,6 +491,9 @@ pub(crate) fn render_range_progress(
     let muted = |text: String| controls.text(text, VoiceFinderText::Caption);
     let completed = control.completed();
     let total = control.total();
+    if control.is_cancelled() {
+        return muted(format!("{} {completed}/{total}", t(Key::ExportCancelling)));
+    }
     div()
         .flex()
         .flex_wrap()
@@ -508,13 +511,9 @@ pub(crate) fn render_range_progress(
         .child(controls.button(
             button(
                 "voice-range-cancel",
-                t(if control.is_cancelled() {
-                    Key::SingerCancelling
-                } else {
-                    Key::Cancel
-                }),
+                t(Key::Cancel),
                 VoiceFinderButtonKind::Ghost,
-                !control.is_cancelled(),
+                true,
                 None,
             ),
             VoiceFinderAction::CancelRangeScan,
