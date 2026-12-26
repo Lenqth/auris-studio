@@ -287,16 +287,19 @@ fn meter(
         MeterReading::default()
     };
     level_meter(label(Key::MixerSignalLevel), reading, clipped)
-        .children(clipped.then(|| clear_clips_button(cx)))
+        .children(clipped.then(|| clear_clips_button("mixer-clear-clips", cx)))
 }
 
-pub(super) fn clear_clips_button(cx: &Context<PianoRoll>) -> Stateful<Div> {
-    button("clear-clips", label(Key::ClearClipping))
+pub(super) fn clear_clips_button(id: &'static str, cx: &Context<PianoRoll>) -> Stateful<Div> {
+    button(id, label(Key::ClearClipping))
         .bg(rgb(0xe47472))
         .text_color(rgb(0x17_1b_24))
         .on_click(cx.listener(|view, _, _, cx| {
             #[cfg(target_os = "android")]
-            view.recording.meters.clear_clipping();
+            {
+                view.recording.meters.clear_clipping();
+                view.last_clipped = false;
+            }
             if let Ok(editor) = &mut view.editor {
                 editor.clear_meter_clips();
             }

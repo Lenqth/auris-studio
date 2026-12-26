@@ -258,7 +258,7 @@ pub(super) struct Editor {
     clip_draft: Option<ClipDraft>,
     document: PathBuf,
     missing_assets: Vec<auris_session::MissingAsset>,
-    #[cfg(any(feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
+    #[cfg(any(test, feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
     clipped_strips: std::collections::HashSet<Option<TrackId>>,
 }
 
@@ -388,7 +388,7 @@ impl Editor {
             clip_draft: None,
             document,
             missing_assets: Vec::new(),
-            #[cfg(any(feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
+            #[cfg(any(test, feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
             clipped_strips: Default::default(),
         }
     }
@@ -3059,18 +3059,42 @@ impl Editor {
             None => (
                 [meters.master_channel_peak(0), meters.master_channel_peak(1)],
                 meters.master_stereo(),
-                meters.master_clipped() || self.clipped_strips.contains(&None),
+                self.master_clipped(),
             ),
         }
     }
 
-    #[cfg(any(feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
+    #[cfg(any(test, feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
+    pub(super) fn master_clipped(&self) -> bool {
+        self.session.meters().master_clipped() || self.clipped_strips.contains(&None)
+    }
+
+    #[cfg(any(test, feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
+    pub(super) fn clipped_tracks(&self) -> impl Iterator<Item = (usize, &str)> {
+        let meters = self.session.meters();
+        self.session
+            .project()
+            .tracks
+            .iter()
+            .enumerate()
+            .filter_map(move |(index, track)| {
+                (meters.track_clipped(index) || self.clipped_strips.contains(&Some(track.id)))
+                    .then_some((index + 1, track.name.as_str()))
+            })
+    }
+
+    #[cfg(any(test, feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
+    pub(super) fn output_clipped(&self) -> bool {
+        self.master_clipped() || self.clipped_tracks().next().is_some()
+    }
+
+    #[cfg(any(test, feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
     pub(super) fn clear_meter_clips(&mut self) {
         self.clipped_strips.clear();
         self.session.meters().clear_clipped();
     }
 
-    #[cfg(any(feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
+    #[cfg(any(test, feature = "gpui-experiment", feature = "gpui-desktop-probe"))]
     fn remember_meter_clips(&mut self) {
         let meters = self.session.meters();
         if meters.master_clipped() {
@@ -5273,6 +5297,28 @@ mod tests {
         assert_eq!(reopened.roll_notes().next(), Some(moved));
         assert_eq!(reopened.loop_region(), Some(region));
         assert_eq!(reopened.roll_bars(), Some(1..=3));
+    }
+
+    #[test]
+    fn clipping_summary_follows_tracks_across_meter_replacement_and_reordering() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut editor = Editor::open(temp.path(), SessionOptions::headless()).unwrap();
+        let first = editor.track();
+        editor.rename_track(first, "Signal").unwrap();
+        editor.add_track(true).unwrap();
+        let meters = editor.session.meters();
+        meters.report_track(0, [1.2, 0.], true, 32, 48_000.);
+        assert!(editor.output_clipped());
+        assert!(!editor.master_clipped());
+        editor.remember_meter_clips();
+        editor.session.meters().clear_clipped();
+        editor.move_track(first, 1).unwrap();
+        assert_eq!(editor.clipped_tracks().collect::<Vec<_>>(), [(2, "Signal")]);
+        editor.session.meters().report_master(0, 1.2, 32, 48_000.);
+        assert!(editor.master_clipped());
+        editor.clear_meter_clips();
+        assert!(!editor.output_clipped());
+        assert!(editor.clipped_tracks().next().is_none());
     }
 
     #[test]

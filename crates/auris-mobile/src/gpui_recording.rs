@@ -604,7 +604,11 @@ fn input_meter(state: &RecordingState, live: bool, cx: &Context<PianoRoll>) -> D
         },
         meters.clipped,
     )
-    .children(meters.clipped.then(|| super::mixer::clear_clips_button(cx)))
+    .children(
+        meters
+            .clipped
+            .then(|| super::mixer::clear_clips_button("input-clear-clips", cx)),
+    )
 }
 
 pub(super) fn recording_controls(

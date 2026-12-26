@@ -429,6 +429,8 @@ pub(super) struct PianoRoll {
     playhead: Option<Ticks>,
     count_in_beats: u32,
     transport_open: bool,
+    #[cfg(target_os = "android")]
+    last_clipped: bool,
     panel: Panel,
     soundfonts: soundfonts::SoundFontBrowser,
     lane_page: Option<(TrackId, usize)>,
@@ -893,6 +895,8 @@ impl PianoRoll {
             playhead: None,
             count_in_beats: 0,
             transport_open: false,
+            #[cfg(target_os = "android")]
+            last_clipped: false,
             panel,
             soundfonts: soundfonts::SoundFontBrowser::default(),
             lane_page: None,

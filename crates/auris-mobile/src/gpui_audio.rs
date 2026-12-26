@@ -583,6 +583,10 @@ impl PianoRoll {
             self.recording
                 .meters
                 .sample(editor.session(), POLL_INTERVAL);
+            // Monitoring can clip while transport and playhead are stationary.
+            let clipped = self.recording.meters.clipped || editor.output_clipped();
+            repaint |= clipped != self.last_clipped || (clipped && self.transport_open);
+            self.last_clipped = clipped;
             if let Some(status) = editor.session().monitor_status() {
                 repaint |= self.panel == Panel::Recording;
                 if !status.running {
