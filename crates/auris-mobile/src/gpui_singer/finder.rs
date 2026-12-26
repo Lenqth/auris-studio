@@ -16,6 +16,7 @@ pub(super) struct Finder {
     scan: Option<Arc<VoiceMapControl>>,
     measuring: Option<Arc<VoiceMapControl>>,
     report: Option<RangeScanReport>,
+    scroll: gpui::ScrollHandle,
     selected: Option<usize>,
     similar: Option<usize>,
     group: Option<usize>,
@@ -115,6 +116,7 @@ impl PianoRoll {
             scan: Some(control.clone()),
             measuring: None,
             report: None,
+            scroll: gpui::ScrollHandle::new(),
             selected: None,
             similar: None,
             group: None,
@@ -237,6 +239,7 @@ impl PianoRoll {
             return;
         }
         f.selected = Some(index);
+        f.scroll.set_offset(Default::default());
         self.audition_mapped_voice(PREVIEW_PITCH, cx);
         cx.notify();
     }
@@ -533,45 +536,45 @@ impl PianoRoll {
         let t = |k: Key| k.get(lang);
         let c = Touch(cx);
         let gap = px(8.);
+        let header = div()
+            .flex()
+            .flex_wrap()
+            .gap(gap)
+            .flex_shrink_0()
+            .child(
+                button("vf-back", t(Key::WorkshopBack)).on_click(cx.listener(|v, _, _, cx| {
+                    if let Some(target) = v.singer_back_target() {
+                        v.dismiss_singer(target);
+                    }
+                    cx.notify();
+                })),
+            )
+            .when(f.scan.is_some(), |d| {
+                d.child(
+                    button("vf-cancel", t(Key::Cancel)).on_click(cx.listener(|v, _, _, cx| {
+                        v.stop_voice_scan();
+                        cx.notify();
+                    })),
+                )
+            })
+            .when(f.scan.is_none() && range_scan.is_none(), |d| {
+                let refresh = f.map.is_some();
+                d.child(button("vf-refresh", t(Key::VoiceMapRescan)).on_click(
+                    cx.listener(move |v, _, _, cx| v.open_voice_finder(track, refresh, cx)),
+                ))
+            })
+            .when_some(range_scan, |bar, scan| {
+                bar.child(render_range_progress(&c, lang, scan, gap))
+            });
         let mut page = div()
-            .id(("voice-finder-touch", f.selected.map_or(0, |i| i + 1)))
+            .id("voice-finder-touch")
+            .track_scroll(&f.scroll)
             .flex()
             .flex_col()
             .gap(gap)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap(gap)
-                    .flex_shrink_0()
-                    .child(
-                        button("vf-back", t(Key::WorkshopBack)).on_click(cx.listener(
-                            |v, _, _, cx| {
-                                if let Some(target) = v.singer_back_target() {
-                                    v.dismiss_singer(target);
-                                }
-                                cx.notify();
-                            },
-                        )),
-                    )
-                    .when(f.scan.is_some(), |d| {
-                        d.child(button("vf-cancel", t(Key::Cancel)).on_click(cx.listener(
-                            |v, _, _, cx| {
-                                v.stop_voice_scan();
-                                cx.notify();
-                            },
-                        )))
-                    })
-                    .when(f.scan.is_none() && range_scan.is_none(), |d| {
-                        let refresh = f.map.is_some();
-                        d.child(button("vf-refresh", t(Key::VoiceMapRescan)).on_click(
-                            cx.listener(move |v, _, _, cx| v.open_voice_finder(track, refresh, cx)),
-                        ))
-                    }),
-            )
             .children(f.error.clone().map(|e| c.text(e, VoiceFinderText::Danger)));
         if let Some(scan) = &f.scan {
             let total = scan.total();
@@ -677,6 +680,7 @@ impl PianoRoll {
                         &c,
                         lang,
                         &RangeControls {
+                            progress_in_header: true,
                             source: f.source,
                             manual: f.manual,
                             track: session.project().track(track).map(|tr| tr.name.as_str()),
@@ -707,6 +711,16 @@ impl PianoRoll {
                 page = page.child(format!("{}: {}", failure.voice, failure.reason));
             }
         }
-        Some(page.into_any_element())
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .gap(gap)
+                .child(header)
+                .child(page)
+                .into_any_element(),
+        )
     }
 }

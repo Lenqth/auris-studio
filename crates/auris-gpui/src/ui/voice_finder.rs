@@ -472,10 +472,54 @@ pub(crate) struct RangeControls<'a> {
     pub(crate) track_span: Option<(u8, u8)>,
     /// The range measurement currently in progress.
     pub(crate) scan: Option<&'a VoiceMapControl>,
+    /// The host renders progress and cancellation in its fixed toolbar.
+    pub(crate) progress_in_header: bool,
     /// Results from the last range measurement.
     pub(crate) report: Option<&'a RangeScanReport>,
     /// Range fits of the mapped voices, if filtering the list.
     pub(crate) fits: Option<&'a RangeFits>,
+}
+
+/// Keep cancellation accessible when the finder body scrolls independently.
+pub(crate) fn render_range_progress(
+    controls: &impl VoiceFinderControls,
+    language: Language,
+    control: &VoiceMapControl,
+    gap: Pixels,
+) -> AnyElement {
+    let t = |key: Key| key.get(language);
+    let muted = |text: String| controls.text(text, VoiceFinderText::Caption);
+    let completed = control.completed();
+    let total = control.total();
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(gap)
+        .child(
+            div()
+                .w(gpui::rems(6.))
+                .child(controls.progress(completed as f32 / total.max(1) as f32)),
+        )
+        .child(muted(format!(
+            "{} {completed}/{total}",
+            t(Key::VoiceRangeMeasuring)
+        )))
+        .child(controls.button(
+            button(
+                "voice-range-cancel",
+                t(if control.is_cancelled() {
+                    Key::SingerCancelling
+                } else {
+                    Key::Cancel
+                }),
+                VoiceFinderButtonKind::Ghost,
+                !control.is_cancelled(),
+                None,
+            ),
+            VoiceFinderAction::CancelRangeScan,
+        ))
+        .into_any_element()
 }
 
 /// The melody source, manual pitch controls and range scan status.
@@ -551,39 +595,10 @@ pub(crate) fn render_range(
         _ => {}
     }
     if let Some(control) = range.scan {
-        let completed = control.completed();
-        let total = control.total();
         column = column
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(gap)
-                    .child(
-                        div()
-                            .w(gpui::rems(6.))
-                            .child(controls.progress(completed as f32 / total.max(1) as f32)),
-                    )
-                    .child(muted(format!(
-                        "{} {completed}/{total}",
-                        t(Key::VoiceRangeMeasuring)
-                    )))
-                    .child(controls.button(
-                        button(
-                            "voice-range-cancel",
-                            t(if control.is_cancelled() {
-                                Key::SingerCancelling
-                            } else {
-                                Key::Cancel
-                            }),
-                            VoiceFinderButtonKind::Ghost,
-                            !control.is_cancelled(),
-                            None,
-                        ),
-                        VoiceFinderAction::CancelRangeScan,
-                    )),
-            )
+            .when(!range.progress_in_header, |row| {
+                row.child(render_range_progress(controls, language, control, gap))
+            })
             .child(muted(t(Key::VoiceRangeSlow).to_owned()));
     } else if let Some(fits) = range.fits {
         let unmeasured = fits

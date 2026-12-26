@@ -723,6 +723,7 @@ impl AurisApp {
         let similar_to = self.voice_map.similar_to;
         let list_id = voice_finder::voice_list_id(similar_to);
         let range = RangeControls {
+            progress_in_header: false,
             source: self.voice_map.range_source,
             manual: self.voice_map.manual,
             track: target.map(|track| {
