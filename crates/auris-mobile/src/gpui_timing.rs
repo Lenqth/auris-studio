@@ -245,16 +245,29 @@ impl PianoRoll {
             TimingKind::Tempo => Key::MobileTempoBpm,
             TimingKind::Meter => Key::MobileMeterValue,
         };
-        self.request_editor_text(
-            title,
-            initial,
-            move |editor, text| match kind {
-                TimingKind::Tempo => {
-                    editor.set_tempo_point(at, text.trim().parse::<f64>()?, existing)
-                }
-                TimingKind::Meter => {
-                    editor.set_signature_point(at, text.trim().parse::<TimeSignature>()?)
-                }
+        let live = self.audio.playing
+            && self.editor.as_ref().is_ok_and(|editor| {
+                !editor.session().is_recording() && !editor.session().input_is_open()
+            });
+        let input = if live {
+            crate::gpui_text_input::request_playback_timing(title, initial)
+        } else {
+            crate::gpui_text_input::request_text(title, initial, false)
+        };
+        self.await_text(
+            input,
+            move |view, text, cx| {
+                view.edit(
+                    |editor| match kind {
+                        TimingKind::Tempo => {
+                            editor.set_tempo_point(at, text.trim().parse::<f64>()?, existing)
+                        }
+                        TimingKind::Meter => {
+                            editor.set_signature_point(at, text.trim().parse::<TimeSignature>()?)
+                        }
+                    },
+                    cx,
+                )
             },
             cx,
         );
