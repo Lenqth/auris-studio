@@ -574,11 +574,12 @@ impl PianoRoll {
             )
             .children(f.error.clone().map(|e| c.text(e, VoiceFinderText::Danger)));
         if let Some(scan) = &f.scan {
-            page = page.child(if scan.total() == 0 {
-                t(Key::VoiceMapListing).to_owned()
-            } else {
-                format!("{} / {}", scan.completed(), scan.total())
-            });
+            let total = scan.total();
+            let done = scan.completed();
+            page = page.child(scan_summary(lang, done, total));
+            if total > 0 {
+                page = page.child(c.progress(done as f32 / total as f32));
+            }
             if scan.singing() > 0 {
                 page = page
                     .child(t(Key::VoiceMapSlow).replace("{count}", &scan.singing().to_string()));
@@ -588,9 +589,7 @@ impl PianoRoll {
             page = page.child(t(Key::AnalysisCancelled));
         }
         if let Some(map) = &f.map {
-            if map.limited() {
-                page = page.child(t(Key::VoiceMapLimited));
-            }
+            page = page.child(c.text(map_summary(lang, map), VoiceFinderText::Caption));
             if map.points().is_empty() {
                 page = page.child(t(Key::VoiceMapEmpty));
             } else {

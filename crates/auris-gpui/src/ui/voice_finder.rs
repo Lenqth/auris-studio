@@ -11,6 +11,40 @@ use auris_session::voice_timbres::{
 };
 use gpui::{AnyElement, IntoElement, Pixels, SharedString, div, prelude::*};
 
+/// Keep catalog discovery distinct from a scan with a known speaker count.
+pub(crate) fn scan_summary(lang: Language, done: usize, total: usize) -> String {
+    if total == 0 {
+        Key::VoiceMapListing.get(lang).to_owned()
+    } else {
+        format!("{} {done}/{total}", Key::AnalysisRunning.get(lang))
+    }
+}
+
+/// Include skipped speakers even when the remaining voices form a usable map.
+pub(crate) fn map_summary(lang: Language, map: &VoiceMap) -> String {
+    let skipped = format!(
+        "{}: {}",
+        Key::TimbreMapSkipped.get(lang),
+        map.failures().len()
+    );
+    if map.limited() {
+        format!("{skipped} · {}", Key::VoiceMapLimited.get(lang))
+    } else {
+        skipped
+    }
+}
+
+#[test]
+fn scan_summary_waits_for_the_speaker_count() {
+    for lang in [Language::English, Language::Japanese] {
+        assert_eq!(scan_summary(lang, 0, 0), Key::VoiceMapListing.get(lang));
+        assert_eq!(
+            scan_summary(lang, 2, 7),
+            format!("{} 2/7", Key::AnalysisRunning.get(lang))
+        );
+    }
+}
+
 /// Highlight the best five matches only when a timbre or range filter ranks the list.
 pub(crate) fn highlighted_voices(
     rows: &[(usize, Option<f64>)],
