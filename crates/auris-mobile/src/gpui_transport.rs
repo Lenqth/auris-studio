@@ -286,6 +286,11 @@ impl PianoRoll {
                         ),
                 )
             })
+            .child(super::timing::transport_timing(
+                editor,
+                self.playhead.unwrap_or_else(|| editor.initial_cue()),
+                cx,
+            ))
             .child(actions)
             .child(
                 div()

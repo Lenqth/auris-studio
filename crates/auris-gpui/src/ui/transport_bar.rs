@@ -506,15 +506,13 @@ impl AurisApp {
         // The tempo and the meter where the playhead is, not the ones the song opens in: the
         // timeline holds changes of both, so the readouts follow the playhead through them and
         // editing either turns the stretch being listened to.
-        let bpm = self.project().tempo_map.bpm_at(playhead);
-        let signature = self.project().signatures.signature_at(playhead);
-        let numeral = self.project().harmony.chords.numeral_at(playhead);
-        let chord_color = numeral.map_or(theme.text_faint, |numeral| {
-            theme.chord_color(numeral.degree)
-        });
-        let chord = numeral
-            .map(|numeral| numeral.name_in(self.project().harmony.keys.key_at(playhead)))
-            .unwrap_or_else(|| "—".to_string());
+        let super::transport_position::PlayheadContext {
+            bpm,
+            signature,
+            chord,
+            degree,
+        } = super::transport_position::playhead_context(self.project(), playhead);
+        let chord_color = degree.map_or(theme.text_faint, |degree| theme.chord_color(degree));
         let grid_label = self.grid_label();
         let master = self.master_meter();
         let master_clipped = self.session.meters().master_clipped();
