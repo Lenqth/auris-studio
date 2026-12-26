@@ -229,7 +229,7 @@ impl Approval {
         let parsed: Command = serde_json::from_value(command.clone()).ok()?;
         let track_name = |id: u64| {
             editor.project().track(TrackId(id)).map_or_else(
-                || format!("track #{id}"),
+                || format!("{} #{id}", Key::Track.get(ui_language())),
                 |track| format!("“{}” (#{id})", track.name),
             )
         };
@@ -388,29 +388,9 @@ impl Approval {
                 });
                 ("measuring rhythmic modulation", parts.join(" · "))
             }
-            Command::LintProject {
-                audio,
-                start_bar,
-                bars,
-                ..
-            } => (
+            Command::LintProject { .. } => (
                 "checking problems",
-                format!(
-                    "{} · {}",
-                    if *audio {
-                        Key::ProblemsAnalyzeAudio
-                    } else {
-                        Key::ProblemsTab
-                    }
-                    .get(ui_language()),
-                    start_bar.map_or_else(
-                        || editor.session().project().name.clone(),
-                        |start| match bars {
-                            Some(count) => bar_range(start, *count),
-                            None => format!("bar {start}…"),
-                        }
-                    )
-                ),
+                agent_approval::edit_details(editor.session(), &command, ui_language())?,
             ),
             Command::ApplyLintFixes { ids } => {
                 let report = editor.session().current_lint();
