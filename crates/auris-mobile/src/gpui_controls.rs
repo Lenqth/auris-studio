@@ -596,11 +596,7 @@ impl PianoRoll {
                         )
                         .on_click(cx.listener(|view, _, _, cx| view.show_soundfonts(cx))),
                     )
-                    .children(editor.selected_preset().map(|_| {
-                        editor
-                            .selected_preset_name()
-                            .unwrap_or_else(|| "SoundFont preset unavailable".into())
-                    }));
+                    .children(super::soundfonts::preset_label(editor));
                 content.children(editor.instruments().into_iter().enumerate().map(
                     |(index, (id, name))| {
                         let selected = current == Some(id.as_str());
