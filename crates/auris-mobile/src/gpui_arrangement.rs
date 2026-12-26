@@ -1,6 +1,5 @@
 #[path = "../../auris-gpui/src/ui/arrangement/header_state.rs"]
 mod header_state;
-use super::roll_grid::{grid_label_for, next_grid};
 use crate::gpui;
 use crate::gpui_roll::{palette, ui_language};
 use auris_i18n::Key;
@@ -1145,26 +1144,11 @@ impl PianoRoll {
                     cx.notify();
                 })),
             )
-            .child(
-                button(
-                    "project-grid",
-                    format!(
-                        "{} {}",
-                        Key::Grid.get(ui_language()),
-                        grid_label_for(range.grid.raw(), Key::GridFree.get(ui_language()))
-                    ),
-                )
-                .px(px(7.))
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.edit(
-                        |editor| {
-                            editor.set_project_grid(Ticks(next_grid(range.grid.raw())));
-                            Ok(())
-                        },
-                        cx,
-                    );
-                })),
-            )
+            .child(super::transport::grid_button(
+                "project-grid",
+                range.grid,
+                cx,
+            ))
             .child(history_controls(cx))
             .children((!state.overview && state.page > 0).then(|| {
                 button("arrangement-prev", Key::MobilePrevious.get(ui_language())).on_click(

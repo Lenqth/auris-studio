@@ -7,6 +7,25 @@ use crate::gpui::{Context, Div, Pixels, Stateful, div, prelude::*, px, rgb};
 
 use super::{PianoRoll, button, pointer_input::Pointer, transport_position::format_position};
 
+pub(super) fn grid_button(id: &'static str, grid: Ticks, cx: &Context<PianoRoll>) -> Stateful<Div> {
+    use super::roll_grid::{grid_label_for, next_grid};
+
+    let language = ui_language();
+    let value = grid_label_for(grid.raw(), Key::GridFree.get(language));
+    button(id, format!("{} {value}", Key::Grid.get(language)))
+        .px(px(7.))
+        .on_click(cx.listener(|view, _, _, cx| {
+            view.edit(
+                |editor| {
+                    let current = editor.project().grid;
+                    editor.set_project_grid(Ticks(next_grid(current.raw())));
+                    Ok(())
+                },
+                cx,
+            );
+        }))
+}
+
 #[derive(Clone, Copy)]
 struct RulerDrag {
     x: Pixels,
@@ -291,7 +310,7 @@ impl PianoRoll {
                 self.playhead.unwrap_or_else(|| editor.initial_cue()),
                 cx,
             ))
-            .child(actions)
+            .child(actions.child(grid_button("transport-grid", editor.project().grid, cx)))
             .child(
                 div()
                     .flex()
