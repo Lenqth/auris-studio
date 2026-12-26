@@ -785,10 +785,21 @@ impl Editor {
         path: Option<&Path>,
         edit: impl FnOnce(&mut Self) -> Result<()>,
     ) -> Result<()> {
-        let old_track = self.track();
+        self.edit_drum_source_at(path, None, edit)
+    }
+
+    /// A kit picker can target the sole drum track without changing the roll selection.
+    #[cfg(any(test, all(target_os = "android", feature = "gpui-experiment")))]
+    pub(super) fn edit_drum_source_at(
+        &mut self,
+        path: Option<&Path>,
+        target: Option<TrackId>,
+        edit: impl FnOnce(&mut Self) -> Result<()>,
+    ) -> Result<()> {
+        let old_track = target.unwrap_or_else(|| self.track());
         let before = self.session.drum_map_source(old_track);
         edit(self)?;
-        let track = self.track();
+        let track = target.unwrap_or_else(|| self.track());
         let Some(source) = self.session.drum_map_source(track) else {
             return Ok(());
         };
@@ -5360,6 +5371,41 @@ mod tests {
             (drums, "Kit", drum_color)
         );
         assert!(first.selected);
+    }
+
+    #[test]
+    fn kit_on_another_track_recalls_its_saved_map_without_moving_selection() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("maps.json");
+        let mut editor = Editor::open(temp.path(), SessionOptions::headless()).unwrap();
+        let piano = editor.track();
+        editor.add_track(true).unwrap();
+        let drums = editor.track();
+        let kit = auris_session::TimbreSound::builtin("EDM", "auris.synth.edm_kit");
+        editor.session.use_drum_kit_sound(drums, &kit).unwrap();
+        let lane = editor.session.learn_drum_lane(drums, None, 90).unwrap();
+        editor.rename_drum_lane(drums, lane, "Custom").unwrap();
+        editor.remember_drum_map(drums, &path).unwrap();
+        let expected = editor.session.drum_assignments(drums);
+        editor.set_instrument("auris.synth.electro_kit").unwrap();
+        editor.select(0).unwrap();
+        let before = editor.session.project().clone();
+        editor
+            .edit_drum_source_at(Some(&path), Some(drums), |e| {
+                e.session.use_drum_kit_sound(drums, &kit)?;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(editor.track(), piano);
+        assert_eq!(editor.session.project().track(piano), before.track(piano));
+        assert_eq!(editor.session.drum_assignments(drums), expected);
+        let after = editor.session.project().clone();
+        assert_ne!(before, after);
+        editor.undo();
+        assert_eq!(editor.session.project(), &before);
+        editor.redo();
+        assert_eq!(editor.session.project(), &after);
+        assert_eq!(editor.track(), piano);
     }
 
     #[test]

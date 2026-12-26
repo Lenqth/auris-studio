@@ -90,22 +90,7 @@ impl AurisApp {
     /// The drum track Find Drums would apply a kit to: the selected track if it is a drum track,
     /// otherwise the sole drum track in the project.
     pub(crate) fn drum_target(&self) -> Option<TrackId> {
-        self.selected_track
-            .filter(|track| {
-                self.project()
-                    .track(*track)
-                    .is_some_and(|track| track.kind.is_drum())
-            })
-            .or_else(|| {
-                let mut drums = self
-                    .project()
-                    .tracks
-                    .iter()
-                    .filter(|track| track.kind.is_drum())
-                    .map(|track| track.id);
-                let only = drums.next()?;
-                drums.next().is_none().then_some(only)
-            })
+        super::drum_search::target(self.project(), self.selected_track)
     }
 
     /// Opens Find Drums, scanning the library the first time in this run.
@@ -617,9 +602,7 @@ impl AurisApp {
         let spacing = self.theme.atelier.spacing;
         let shown = self.drum_map.selected.filter(|i| *i < map.points().len());
         let point = shown.map(|i| &map.points()[i]);
-        let target = self
-            .drum_target()
-            .and_then(|track| self.project().track(track));
+        let target = self.drum_target();
         let mut inspector = div()
             .id("drum-inspector")
             .debug_selector(|| "drum-inspector".into())
@@ -716,10 +699,7 @@ impl AurisApp {
                     })),
             )
             .child(pad_grid);
-        let target_hint = match target {
-            Some(track) => format!("→ {}", track.name),
-            None => self.t(Key::ErrorNoDrumTrack).to_owned(),
-        };
+        let target_hint = super::drum_search::target_hint(self.project(), target, self.language());
         inspector
             .child(audition)
             .child(

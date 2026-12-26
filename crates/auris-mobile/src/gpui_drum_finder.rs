@@ -153,7 +153,11 @@ impl PianoRoll {
         }
     }
 
-    fn use_selected_kit(&mut self, cx: &mut Context<Self>) {
+    fn use_selected_kit(
+        &mut self,
+        target: auris_session::prelude::TrackId,
+        cx: &mut Context<Self>,
+    ) {
         let Some(index) = self.timbre_finder.drums.as_ref().and_then(|s| s.selected) else {
             return;
         };
@@ -162,14 +166,16 @@ impl PianoRoll {
         };
         let sound = point.sound.clone();
         self.stop_timbre_preview();
-        self.edit_drum_source(
+        let path = self.drum_analysis.book_path.clone();
+        self.edit(
             move |editor| {
-                if !editor.is_drum() {
+                if search::target(editor.project(), Some(editor.track())) != Some(target) {
                     return Err(t(Key::ErrorNoDrumTrack).into());
                 }
-                let track = editor.track();
-                editor.mixer_session().use_drum_kit_sound(track, &sound)?;
-                Ok(())
+                editor.edit_drum_source_at(path.as_deref(), Some(target), |editor| {
+                    editor.mixer_session().use_drum_kit_sound(target, &sound)?;
+                    Ok(())
+                })
             },
             cx,
         );
@@ -244,13 +250,23 @@ impl PianoRoll {
         }
         if let Some(index) = state.selected {
             let point = &map.points()[index];
+            let Ok(editor) = &self.editor else {
+                return rows;
+            };
+            let target = search::target(editor.project(), Some(editor.track()));
             rows = rows
                 .child(point.sound.name.clone())
+                .child(search::target_hint(editor.project(), target, ui_language()))
                 .child(
                     row()
                         .child(
                             button("apply-kit", t(Key::DrumMapUse))
-                                .on_click(cx.listener(|view, _, _, cx| view.use_selected_kit(cx))),
+                                .when_some(target, |button, track| {
+                                    button.on_click(cx.listener(move |view, _, _, cx| {
+                                        view.use_selected_kit(track, cx)
+                                    }))
+                                })
+                                .when(target.is_none(), |button| button.opacity(0.45)),
                         )
                         .child(
                             button("kit-beat", t(Key::DrumMapPlayBeat)).on_click(cx.listener(

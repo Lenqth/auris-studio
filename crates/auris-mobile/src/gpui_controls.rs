@@ -457,17 +457,12 @@ impl PianoRoll {
         #[cfg(target_os = "android")]
         let content = content.when(self.panel == Panel::Sound, |content| {
             content
-                .when(
-                    self.editor.as_ref().is_ok_and(|editor| editor.is_drum()),
-                    |content| {
-                        content.child(
-                            button(
-                                "show-drum-finder",
-                                auris_i18n::Key::DrumMap.get(ui_language()),
-                            )
-                            .on_click(cx.listener(|view, _, _, cx| view.open_drum_finder(cx))),
-                        )
-                    },
+                .child(
+                    button(
+                        "show-drum-finder",
+                        auris_i18n::Key::DrumMap.get(ui_language()),
+                    )
+                    .on_click(cx.listener(|view, _, _, cx| view.open_drum_finder(cx))),
                 )
                 .child(
                     button("show-timbre-finder", Panel::TimbreMap.label())

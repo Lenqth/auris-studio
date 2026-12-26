@@ -278,9 +278,23 @@ impl Session {
         {
             return Err(failure("choose a drum track"));
         }
-        self.use_timbre_sound(track, sound)?;
-        self.adopt_source_drum_map(track)?;
-        Ok(())
+        // Installing a kit and resetting its reference patch can each record an edit.
+        // Keep those changes and the source mapping together for a single Undo.
+        let own = self.transaction.is_none();
+        if own {
+            self.begin_transaction(crate::Edit::ChangeInstrument);
+        }
+        let result = self
+            .use_timbre_sound(track, sound)
+            .and_then(|()| self.adopt_source_drum_map(track));
+        if own {
+            if result.is_ok() {
+                self.end_transaction();
+            } else {
+                self.revert_transaction();
+            }
+        }
+        result
     }
 
     /// Searches and ranks drum kits acoustically for agent and MCP clients.

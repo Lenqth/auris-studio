@@ -2,6 +2,31 @@
 use auris_i18n::{Key, Language};
 use auris_session::{DrumKitMap, DrumTargets};
 
+use auris_session::prelude::{Project, TrackId};
+
+/// Prefer the selected drum track. Never guess between multiple unselected kits.
+pub(crate) fn target(project: &Project, selected: Option<TrackId>) -> Option<TrackId> {
+    if let Some(id) = selected
+        && project.track(id).is_some_and(|track| track.kind.is_drum())
+    {
+        return Some(id);
+    }
+    let mut drums = project.tracks.iter().filter(|track| track.kind.is_drum());
+    let only = drums.next()?.id;
+    drums.next().is_none().then_some(only)
+}
+
+pub(crate) fn target_hint(
+    project: &Project,
+    target: Option<TrackId>,
+    language: Language,
+) -> String {
+    match target.and_then(|id| project.track(id)) {
+        Some(track) => format!("→ {}", track.name),
+        None => Key::ErrorNoDrumTrack.get(language).to_owned(),
+    }
+}
+
 pub(crate) const AXES: [(usize, &str, Key, [Key; 4]); 3] = [
     (
         0usize,
@@ -100,6 +125,26 @@ pub(crate) fn rows(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn kit_destination_is_unambiguous_or_requires_selection() {
+        use auris_session::{Session, SessionOptions};
+        let mut session = Session::new(SessionOptions::headless()).unwrap();
+        let piano = session.add_default_instrument_track("Keys").unwrap();
+        assert_eq!(target(session.project(), Some(piano)), None);
+        let first = session.add_default_drum_track("Kit A").unwrap();
+        assert_eq!(target(session.project(), Some(piano)), Some(first));
+        assert_eq!(target(session.project(), None), Some(first));
+        assert_eq!(
+            target_hint(session.project(), Some(first), Language::Japanese),
+            "→ Kit A"
+        );
+        let second = session.add_default_drum_track("Kit B").unwrap();
+        assert_eq!(target(session.project(), Some(piano)), None);
+        assert_eq!(target(session.project(), None), None);
+        assert_eq!(target(session.project(), Some(second)), Some(second));
+        assert_eq!(target(session.project(), Some(first)), Some(first));
+    }
+
     #[test]
     fn drum_target_choices_map_to_ordered_axis_values() {
         assert_eq!(target_value(0), None);
