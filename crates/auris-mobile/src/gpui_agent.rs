@@ -454,6 +454,36 @@ impl Approval {
                 agent_approval::edit_details(editor.session(), &command, ui_language())?,
             ),
             Command::ReportStatus { status, .. } => ("reporting progress", approval_value(status)),
+            Command::SearchDrums {
+                name,
+                like,
+                library,
+                limit,
+                refresh,
+                ..
+            } => {
+                let lang = ui_language();
+                let mut parts = vec![Key::DrumMap.get(lang).to_owned()];
+                for value in [name, library].into_iter().flatten() {
+                    parts.push(approval_value(value));
+                }
+                if let Some(id) = like {
+                    parts.push(
+                        Key::DrumMapGroupLike
+                            .get(lang)
+                            .replace("{name}", &approval_value(id)),
+                    );
+                }
+                parts.push(format!(
+                    "{} ≤ {}",
+                    Key::DrumMapKits.get(lang),
+                    (*limit).clamp(1, 50)
+                ));
+                if *refresh {
+                    parts.push(Key::DrumMapRescan.get(lang).to_owned());
+                }
+                ("searching drum kits", parts.join(" · "))
+            }
             Command::SearchInstrumentsBatch { .. } => (
                 "searching instruments",
                 agent_approval::edit_details(editor.session(), &command, ui_language())?,
@@ -845,6 +875,7 @@ fn approval_value(value: &str) -> String {
 
 struct PendingAgentJob {
     document: auris_session::session::AgentDocument,
+    drum_control: Option<auris_session::TimbreMapControl>,
     progress: VocalProgress,
     lock: Option<auris_session::phase::Lock>,
     command: Value,
@@ -854,6 +885,9 @@ struct PendingAgentJob {
 
 impl Drop for PendingAgentJob {
     fn drop(&mut self) {
+        if let Some(control) = &self.drum_control {
+            control.cancel();
+        }
         self.flag.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
@@ -2080,6 +2114,7 @@ impl AgentPanel {
         let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let cancel = flag.clone();
         let progress = VocalProgress::default();
+        let drum_control = job.drum_control();
         let reporter = progress.clone();
         let (sender, receiver) = mpsc::channel();
         std::thread::Builder::new()
@@ -2090,6 +2125,7 @@ impl AgentPanel {
             })
             .map_err(|e| e.to_string())?;
         self.job = Some(PendingAgentJob {
+            drum_control,
             document,
             progress,
             lock,
@@ -2389,6 +2425,7 @@ impl AgentPanel {
                                         &command,
                                         Command::InspectAudio { .. }
                                             | Command::Listen { .. }
+                                            | Command::SearchDrums { .. }
                                             | Command::SearchInstruments { .. }
                                             | Command::SearchInstrumentsBatch { .. }
                                             | Command::InstrumentDiagnostics { .. }
