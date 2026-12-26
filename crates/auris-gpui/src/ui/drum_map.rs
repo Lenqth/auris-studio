@@ -84,23 +84,7 @@ fn pick_source_index(series: &[Vec<usize>], point: Option<PlotPoint>) -> Option<
     series.get(point.series)?.get(point.index).copied()
 }
 
-fn target_value(choice: usize) -> Option<f64> {
-    match choice {
-        1 => Some(0.15),
-        2 => Some(0.5),
-        3 => Some(0.85),
-        _ => None,
-    }
-}
-
-fn drum_targets(choices: [usize; 3]) -> DrumTargets {
-    DrumTargets {
-        brightness: target_value(choices[0]),
-        weight: target_value(choices[1]),
-        decay: target_value(choices[2]),
-        noise: None,
-    }
-}
+use super::drum_search::drum_targets;
 
 impl AurisApp {
     /// The drum track Find Drums would apply a kit to: the selected track if it is a drum track,
@@ -292,15 +276,7 @@ impl AurisApp {
     }
 
     fn drum_group_name(&self, map: &DrumKitMap, group: usize) -> String {
-        let representative = map
-            .cluster_summaries()
-            .iter()
-            .find(|summary| summary.id == group)
-            .and_then(|summary| map.points().get(summary.representative))
-            .map(|point| point.sound.name.as_str())
-            .unwrap_or("—");
-        self.t(Key::DrumMapGroupLike)
-            .replace("{{name}}", representative)
+        super::drum_search::group_name(map, group, self.language())
     }
 
     fn drum_scoped_rows(
@@ -517,41 +493,9 @@ impl AurisApp {
     ) -> gpui::Stateful<gpui::Div> {
         let theme = &self.theme.atelier;
         let spacing = theme.spacing;
-        let axis_controls = [
-            (
-                0usize,
-                "drum-axis-brightness",
-                self.t(Key::DrumAxisBrightness),
-                [
-                    self.t(Key::EnvelopeAny),
-                    self.t(Key::VoiceTargetDark),
-                    self.t(Key::VoiceTargetMiddle),
-                    self.t(Key::VoiceTargetBright),
-                ],
-            ),
-            (
-                1usize,
-                "drum-axis-weight",
-                self.t(Key::DrumAxisWeight),
-                [
-                    self.t(Key::EnvelopeAny),
-                    self.t(Key::VoiceTargetLight),
-                    self.t(Key::VoiceTargetMiddle),
-                    self.t(Key::DrumTargetHeavy),
-                ],
-            ),
-            (
-                2usize,
-                "drum-axis-decay",
-                self.t(Key::DrumAxisDecay),
-                [
-                    self.t(Key::EnvelopeAny),
-                    self.t(Key::DrumTargetTight),
-                    self.t(Key::VoiceTargetMiddle),
-                    self.t(Key::DrumTargetLong),
-                ],
-            ),
-        ];
+        let axis_controls = super::drum_search::AXES.map(|(axis, id, label, choices)| {
+            (axis, id, self.t(label), choices.map(|key| self.t(key)))
+        });
         let mut target_rows = div().flex().flex_col().gap(spacing.xs);
         for (axis, id, label, choices) in axis_controls {
             target_rows = target_rows.child(
@@ -575,6 +519,7 @@ impl AurisApp {
                         .on_select(cx.listener(
                             move |this, choice: &usize, _, cx| {
                                 this.drum_map.targets[axis] = *choice;
+                                this.drum_map.similar_to = None;
                                 cx.notify();
                             },
                         )),
@@ -980,18 +925,6 @@ mod tests {
     use super::*;
     use crate::harness::{open, paint};
     use gpui::TestAppContext;
-
-    #[test]
-    fn drum_target_choices_map_to_ordered_axis_values() {
-        assert_eq!(target_value(0), None);
-        assert!(target_value(1).unwrap() < target_value(2).unwrap());
-        assert!(target_value(2).unwrap() < target_value(3).unwrap());
-        let targets = drum_targets([3, 1, 2]);
-        assert_eq!(targets.brightness, target_value(3));
-        assert_eq!(targets.weight, target_value(1));
-        assert_eq!(targets.decay, target_value(2));
-        assert_eq!(targets.noise, None);
-    }
 
     #[gpui::test]
     fn drum_map_window_renders_and_adopts_selected_kit(cx: &mut TestAppContext) {

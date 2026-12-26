@@ -50,6 +50,7 @@ enum Pane {
 #[derive(Default)]
 pub(super) struct TimbreFinder {
     drums: Option<drums::Finder>,
+    cached_drums: Option<drums::Finder>,
     pane: Pane,
     camera: TimbreView,
     orbit: Option<surface::Orbit>,
@@ -111,7 +112,9 @@ impl PianoRoll {
     }
 
     pub(super) fn close_timbre_finder(&mut self) {
-        self.timbre_finder.drums = None;
+        if let Some(state) = self.timbre_finder.drums.take() {
+            self.timbre_finder.cached_drums = state.completed();
+        }
         self.timbre_colours.cancel();
         self.timbre_finder.orbit = None;
         self.timbre_finder.metadata.cancel_naming();

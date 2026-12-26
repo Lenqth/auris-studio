@@ -13,6 +13,9 @@ pub(super) struct Finder {
     scope: String,
     selected: Option<usize>,
     similar: Option<usize>,
+    filters: bool,
+    targets: [usize; 3],
+    group: Option<usize>,
     query: String,
     page: usize,
 }
@@ -26,6 +29,10 @@ impl Drop for Finder {
 }
 
 impl Finder {
+    pub(super) fn completed(self) -> Option<Self> {
+        self.map.is_some().then_some(self)
+    }
+
     fn running(&self, control: &TimbreMapControl) -> bool {
         self.scan.as_ref().is_some_and(|run| run.same_run(control))
     }
@@ -34,7 +41,10 @@ impl Finder {
 impl PianoRoll {
     pub(in crate::gpui_roll) fn open_drum_finder(&mut self, cx: &mut Context<Self>) {
         self.show_panel(Panel::TimbreMap, cx);
-        self.scan_kits(false, cx);
+        self.timbre_finder.drums = self.timbre_finder.cached_drums.take();
+        if self.current_kits().is_none() {
+            self.scan_kits(false, cx);
+        }
     }
 
     fn scan_kits(&mut self, refresh: bool, cx: &mut Context<Self>) {
@@ -199,6 +209,8 @@ impl PianoRoll {
                             cx.listener(move |view, _, _, cx| {
                                 if let Some(s) = &mut view.timbre_finder.drums {
                                     s.similar = Some(index);
+                                    s.targets = [0; 3];
+                                    s.group = None;
                                     s.query.clear();
                                     s.page = 0;
                                     cx.notify();
@@ -221,7 +233,11 @@ impl PianoRoll {
             rows = rows.child(t(Key::DrumMapSelect));
         }
         let query = state.query.clone();
-        let filtered = state.similar.is_some() || !query.is_empty();
+        let targets = search::drum_targets(state.targets);
+        let filtered = state.similar.is_some()
+            || !query.is_empty()
+            || !targets.is_empty()
+            || state.group.is_some();
         rows = rows.child(
             row()
                 .child(
@@ -242,12 +258,27 @@ impl PianoRoll {
                         },
                     )),
                 )
+                .child(
+                    button("kit-filters", t(Key::DrumMapFilters))
+                        .when(
+                            state.filters || state.group.is_some() || !targets.is_empty(),
+                            |b| b.bg(rgb(palette().selected)),
+                        )
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            if let Some(s) = &mut view.timbre_finder.drums {
+                                s.filters = !s.filters;
+                                cx.notify();
+                            }
+                        })),
+                )
                 .children(filtered.then(|| {
                     button("clear-kit-search", t(Key::TimbreSearchClear)).on_click(cx.listener(
                         |view, _, _, cx| {
                             if let Some(s) = &mut view.timbre_finder.drums {
                                 s.query.clear();
                                 s.similar = None;
+                                s.targets = [0; 3];
+                                s.group = None;
                                 s.page = 0;
                                 cx.notify();
                             }
@@ -259,8 +290,47 @@ impl PianoRoll {
                 }))
                 .children((!state.query.is_empty()).then(|| state.query.clone())),
         );
+        if state.filters {
+            for (axis, id, label, choices) in search::AXES {
+                rows = rows.child(row().child(t(label)).children(
+                    choices.into_iter().enumerate().map(|(i, key)| {
+                        button((id, i), t(key))
+                            .when(state.targets[axis] == i, |b| b.bg(rgb(palette().selected)))
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                if let Some(s) = &mut view.timbre_finder.drums {
+                                    s.targets[axis] = i;
+                                    s.similar = None;
+                                    s.page = 0;
+                                    cx.notify();
+                                }
+                            }))
+                    }),
+                ));
+            }
+            rows = rows.child(
+                row().children(map.cluster_summaries().iter().map(|cluster| {
+                    let group = cluster.id;
+                    let label = format!(
+                        "{} ({})",
+                        search::group_name(map, group, ui_language()),
+                        cluster.kit_count
+                    );
+                    button(("kit-group", group), label)
+                        .when(state.group == Some(group), |b| {
+                            b.bg(rgb(palette().selected))
+                        })
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            if let Some(s) = &mut view.timbre_finder.drums {
+                                s.group = (s.group != Some(group)).then_some(group);
+                                s.page = 0;
+                                cx.notify();
+                            }
+                        }))
+                })),
+            );
+        }
         let words = state.query.to_lowercase();
-        let mut kits = search::rows(map, &Default::default(), state.similar, None);
+        let mut kits = search::rows(map, &targets, state.similar, state.group);
         if !words.is_empty() {
             kits.retain(|(i, _)| {
                 let p = &map.points()[*i];

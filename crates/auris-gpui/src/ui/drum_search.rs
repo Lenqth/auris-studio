@@ -1,5 +1,73 @@
 //! Shared kit ordering and acoustic cluster filtering.
+use auris_i18n::{Key, Language};
 use auris_session::{DrumKitMap, DrumTargets};
+
+pub(crate) const AXES: [(usize, &str, Key, [Key; 4]); 3] = [
+    (
+        0usize,
+        "drum-axis-brightness",
+        Key::DrumAxisBrightness,
+        [
+            Key::EnvelopeAny,
+            Key::VoiceTargetDark,
+            Key::VoiceTargetMiddle,
+            Key::VoiceTargetBright,
+        ],
+    ),
+    (
+        1usize,
+        "drum-axis-weight",
+        Key::DrumAxisWeight,
+        [
+            Key::EnvelopeAny,
+            Key::VoiceTargetLight,
+            Key::VoiceTargetMiddle,
+            Key::DrumTargetHeavy,
+        ],
+    ),
+    (
+        2usize,
+        "drum-axis-decay",
+        Key::DrumAxisDecay,
+        [
+            Key::EnvelopeAny,
+            Key::DrumTargetTight,
+            Key::VoiceTargetMiddle,
+            Key::DrumTargetLong,
+        ],
+    ),
+];
+
+pub(crate) fn group_name(map: &DrumKitMap, group: usize, language: Language) -> String {
+    let representative = map
+        .cluster_summaries()
+        .iter()
+        .find(|summary| summary.id == group)
+        .and_then(|summary| map.points().get(summary.representative))
+        .map(|point| point.sound.name.as_str())
+        .unwrap_or("—");
+    Key::DrumMapGroupLike
+        .get(language)
+        .replace("{name}", representative)
+}
+
+fn target_value(choice: usize) -> Option<f64> {
+    match choice {
+        1 => Some(0.15),
+        2 => Some(0.5),
+        3 => Some(0.85),
+        _ => None,
+    }
+}
+
+pub(crate) fn drum_targets(choices: [usize; 3]) -> DrumTargets {
+    DrumTargets {
+        brightness: target_value(choices[0]),
+        weight: target_value(choices[1]),
+        decay: target_value(choices[2]),
+        noise: None,
+    }
+}
 
 pub(crate) fn rows(
     map: &DrumKitMap,
@@ -26,5 +94,48 @@ pub(crate) fn rows(
             .filter(|(i, _)| map.clusters().get(*i) == Some(&group))
             .collect(),
         None => ranked,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn drum_target_choices_map_to_ordered_axis_values() {
+        assert_eq!(target_value(0), None);
+        assert!(target_value(1).unwrap() < target_value(2).unwrap());
+        assert!(target_value(2).unwrap() < target_value(3).unwrap());
+        let targets = drum_targets([3, 1, 2]);
+        assert_eq!(targets.brightness, target_value(3));
+        assert_eq!(targets.weight, target_value(1));
+        assert_eq!(targets.decay, target_value(2));
+        assert_eq!(targets.noise, None);
+    }
+
+    #[test]
+    fn grouping_preserves_nearest_order_and_localizes_the_anchor() {
+        use auris_session::{Session, SessionOptions};
+        let session = Session::new(SessionOptions::headless()).unwrap();
+        let map = session
+            .portable_drum_map_job()
+            .run(&Default::default())
+            .unwrap();
+        let group = &map.cluster_summaries()[0];
+        let anchor = group.representative;
+        for language in [Language::English, Language::Japanese] {
+            let name = group_name(&map, group.id, language);
+            assert!(name.contains(&map.points()[anchor].sound.name));
+            assert!(!name.contains('{'));
+        }
+        let all = rows(&map, &Default::default(), None, Some(group.id));
+        assert_eq!(all.len(), group.kit_count);
+        let ranked = rows(&map, &Default::default(), Some(anchor), Some(group.id));
+        assert_eq!(ranked.len(), group.kit_count - 1);
+        assert!(
+            ranked
+                .iter()
+                .all(|(i, _)| *i != anchor && map.clusters()[*i] == group.id)
+        );
+        assert!(ranked.windows(2).all(|pair| pair[0].1 <= pair[1].1));
     }
 }
