@@ -77,6 +77,9 @@ mod agent_errors;
 mod attachment_feedback;
 #[cfg(all(target_os = "android", feature = "gpui-experiment"))]
 mod gpui_agent;
+#[cfg(all(target_os = "android", feature = "gpui-experiment"))]
+#[path = "../../auris-gpui/src/ui/sound_scan.rs"]
+mod sound_scan;
 
 #[cfg(all(target_os = "android", feature = "gpui-experiment"))]
 #[path = "../../auris-gpui/src/glass_palette.rs"]

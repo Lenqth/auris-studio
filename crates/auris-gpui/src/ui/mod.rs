@@ -155,6 +155,7 @@ pub mod singer;
 pub(crate) mod singer_labels;
 pub(crate) mod singer_portrait;
 pub(crate) mod singer_schedule;
+mod sound_scan;
 mod soundfont_picker;
 pub(crate) mod spectrogram;
 mod spectrogram_ui;

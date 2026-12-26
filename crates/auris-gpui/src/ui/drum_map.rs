@@ -906,13 +906,7 @@ impl AurisApp {
             content = content.child(EmptyState::new(IconName::Music, self.t(Key::DrumMapReady)));
         }
         let summary = match (&self.drum_map.control, &self.drum_map.map) {
-            (Some(control), _) if control.total() == 0 => self.t(Key::DrumMapListing).to_owned(),
-            (Some(control), _) => format!(
-                "{} {}/{}",
-                self.t(Key::AnalysisRunning),
-                control.completed(),
-                control.total()
-            ),
+            (Some(control), _) => super::sound_scan::Scan::Drums.summary(control, self.language()),
             (None, Some(map)) => {
                 let mut line = format!("{}: {}", self.t(Key::TimbreMapSkipped), map.skipped.len());
                 if map.limited {

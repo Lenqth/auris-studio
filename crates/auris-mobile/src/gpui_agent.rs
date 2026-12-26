@@ -883,6 +883,21 @@ struct PendingAgentJob {
     receiver: mpsc::Receiver<Result<agent_analysis::Output, String>>,
 }
 
+impl PendingAgentJob {
+    fn progress_label(&self) -> Option<String> {
+        let language = ui_language();
+        if let Some(control) = &self.drum_control {
+            let summary = crate::sound_scan::Scan::Drums.summary(control, language);
+            return Some(if control.total() == 0 {
+                summary
+            } else {
+                format!("{} · {summary}", Key::DrumMapKits.get(language))
+            });
+        }
+        self.progress.label(language)
+    }
+}
+
 impl Drop for PendingAgentJob {
     fn drop(&mut self) {
         if let Some(control) = &self.drum_control {
@@ -1977,6 +1992,7 @@ impl AgentPanel {
     fn generation_status(&self) -> Option<(String, bool)> {
         use crate::agent_stream::AgentPhase;
 
+        let mut progress = None;
         let stage = if self.stop_requested {
             Key::WorkshopStopping
         } else if self.review.is_some() {
@@ -1985,10 +2001,13 @@ impl AgentPanel {
             Key::AgentAwaitingApproval
         } else if self.compacting {
             Key::AgentCompacting
-        } else if self.busy && self.phase != AgentPhase::Idle {
-            self.phase.key()
         } else if self.busy {
-            Key::MobileGeneration
+            progress = self.job.as_ref().and_then(PendingAgentJob::progress_label);
+            if self.phase == AgentPhase::Idle {
+                Key::MobileGeneration
+            } else {
+                self.phase.key()
+            }
         } else if self.history.pending() && self.generation.active() {
             Key::MobileGenerationUpdatingConversation
         } else {
@@ -1996,7 +2015,7 @@ impl AgentPanel {
         };
         let lang = ui_language();
         let waiting = matches!(stage, Key::AgentAwaitingApproval);
-        let stage = stage.get(lang);
+        let stage = progress.as_deref().unwrap_or_else(|| stage.get(lang));
         let completed = self.tool_history.completed();
         Some((
             if completed > 0 {
@@ -4089,7 +4108,7 @@ impl PianoRoll {
                 self.agent
                     .job
                     .as_ref()
-                    .and_then(|job| job.progress.label(ui_language())),
+                    .and_then(PendingAgentJob::progress_label),
             )
             .children(self.agent.status_text())
             .children(
