@@ -220,6 +220,15 @@ pub(super) fn tool_details(
     } else {
         result
     };
+    for (key, text) in tool_fields(args, result, failed) {
+        if !text.is_empty() {
+            sections.push(format!("{}\n{text}", key.get(language)));
+        }
+    }
+    (!sections.is_empty()).then(|| sections.join("\n\n"))
+}
+
+fn tool_fields<'a>(args: &'a str, result: &'a str, failed: bool) -> [(Key, &'a str); 2] {
     let mut fields = [
         (Key::AgentToolArguments, args),
         (Key::AgentToolResult, result),
@@ -227,12 +236,7 @@ pub(super) fn tool_details(
     if failed {
         fields.reverse();
     }
-    for (key, text) in fields {
-        if !text.is_empty() {
-            sections.push(format!("{}\n{text}", key.get(language)));
-        }
-    }
-    (!sections.is_empty()).then(|| sections.join("\n\n"))
+    fields
 }
 
 fn is_failure(ok: bool, line: &str, detail: &str) -> bool {
@@ -290,10 +294,7 @@ pub(super) fn entry_text(entry: &Content, language: auris_i18n::Language) -> Str
                 t(Key::AgentTranscriptTool),
                 tool_mark(*ok, line)
             );
-            for (key, body) in [
-                (Key::AgentToolArguments, args),
-                (Key::AgentToolResult, detail),
-            ] {
+            for (key, body) in tool_fields(args, detail, is_failure(*ok, line, detail)) {
                 if !body.is_empty() {
                     out.push_str(&format!("\n\n{}:\n{}", t(key), fenced(body)));
                 }
@@ -542,6 +543,30 @@ mod tests {
                 .unwrap()
                 .ends_with(&long)
         );
+    }
+
+    #[test]
+    fn copied_tools_put_failures_first_without_truncating_either_field() {
+        let args = "引数".repeat(600);
+        let detail = "operation.entry.key is required".repeat(30);
+        for (ok, line, result_first) in [
+            (false, "failed", true),
+            (true, "done", false),
+            (false, "stopped", false),
+        ] {
+            let tool = Content::Tool {
+                name: "production_record".into(),
+                args: args.clone(),
+                ok,
+                line: line.into(),
+                detail: detail.clone(),
+            };
+            let copy = entry_text(&tool, auris_i18n::Language::Japanese);
+            assert_eq!(
+                copy.find(&detail).unwrap() < copy.find(&args).unwrap(),
+                result_first
+            );
+        }
     }
 
     #[test]
