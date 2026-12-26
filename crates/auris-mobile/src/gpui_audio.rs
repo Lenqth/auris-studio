@@ -580,10 +580,10 @@ impl PianoRoll {
         #[cfg(target_os = "android")]
         {
             repaint |= self.panel == Panel::SignalFlow && !self.project_browser.open;
+            self.recording
+                .meters
+                .sample(editor.session(), POLL_INTERVAL);
             if let Some(status) = editor.session().monitor_status() {
-                if !editor.session().is_recording() {
-                    self.recording.peak = editor.session().input_peak();
-                }
                 repaint |= self.panel == Panel::Recording;
                 if !status.running {
                     editor.stop_record_monitors();
@@ -604,7 +604,6 @@ impl PianoRoll {
         }
         #[cfg(target_os = "android")]
         if editor.session().is_recording() {
-            self.recording.peak = editor.session().input_peak();
             match editor.poll_recording() {
                 Ok(Some(report)) => {
                     self.report_recording(report);

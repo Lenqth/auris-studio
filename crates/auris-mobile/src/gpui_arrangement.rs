@@ -1439,12 +1439,14 @@ impl PianoRoll {
                                         cx,
                                     )
                                 })),
-                        )
-                        .child(super::mixer::track_meter(
-                            editor,
-                            track.id,
-                            self.audio.active(),
-                        ));
+                        );
+                    #[cfg(target_os = "android")]
+                    let strip = strip.children(self.recording.track_meter(editor, track.id));
+                    let strip = strip.child(super::mixer::track_meter(
+                        editor,
+                        track.id,
+                        self.audio.active(),
+                    ));
                     return div()
                         .flex()
                         .flex_col()
@@ -1520,24 +1522,26 @@ impl PianoRoll {
                             })),
                     );
                 #[cfg(target_os = "android")]
-                let label = label.children(
-                    editor
-                        .session()
-                        .project()
-                        .track(track.id)
-                        .filter(|entry| entry.kind.as_audio().is_some())
-                        .map(|_| {
-                            super::recording::monitor_button(
-                                ("arrangement-monitor", index),
-                                track.id,
-                                editor.session().is_monitored(track.id),
-                                auris_i18n::Key::MonitorInitial.get(ui_language()),
-                                cx,
-                            )
-                            .h(px(30.))
-                            .px(px(6.))
-                        }),
-                );
+                let label = label
+                    .children(self.recording.track_meter(editor, track.id))
+                    .children(
+                        editor
+                            .session()
+                            .project()
+                            .track(track.id)
+                            .filter(|entry| entry.kind.as_audio().is_some())
+                            .map(|_| {
+                                super::recording::monitor_button(
+                                    ("arrangement-monitor", index),
+                                    track.id,
+                                    editor.session().is_monitored(track.id),
+                                    auris_i18n::Key::MonitorInitial.get(ui_language()),
+                                    cx,
+                                )
+                                .h(px(30.))
+                                .px(px(6.))
+                            }),
+                    );
                 div().flex().flex_col().gap(LANE_GAP).child(label).children(
                     plots
                         .get(&track.id)

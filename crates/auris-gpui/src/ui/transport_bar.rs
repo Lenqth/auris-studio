@@ -526,7 +526,7 @@ impl AurisApp {
         let input_db = self
             .session
             .input_is_open()
-            .then(|| gain_to_db(self.input_level));
+            .then(|| gain_to_db(self.input_meters.level));
         // The running take, if there is one. Read once here rather than three times below: the
         // clock, the trouble and whether the block exists at all are one answer.
         let take = crate::ui::recording_ui::take_display(
@@ -668,10 +668,10 @@ impl AurisApp {
                         // The input is drawn as one bar: its channels are each beside the track
                         // armed on them, and this says only whether anything is arriving.
                         MeterReading {
-                            peaks: [self.input_level; 2],
+                            peaks: [self.input_meters.level; 2],
                             stereo: false,
                         },
-                        self.input_clipped,
+                        self.input_meters.clipped,
                         meter_width,
                         &theme,
                     )
